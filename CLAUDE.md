@@ -12,7 +12,8 @@ python run_pipeline.py --scope sylhet --full        # Scoped to Sylhet
 python run_pipeline.py --nightlights                # Single extended module
 
 pip install -r requirements-dev.txt                 # adds pytest + ruff
-pytest -q                                           # 26 tests, no GEE credentials needed
+bash scripts/verify.sh                              # lint + syntax + 50 offline tests + privacy/link scans
+pytest -q                                           # 50 tests, no GEE credentials needed
 ruff check .                                        # config in ruff.toml
 ```
 
@@ -93,14 +94,15 @@ validation/run.py       # validate_indicator orchestrator + CLI
 validation/reference.py # Ground-truth loaders (HIES + generic CSV)
 validation/calibrate.py # Continuous + categorical agreement statistics
 validation/card.py      # Validation card schema, writer, reader
-tests/                  # 26 pytest tests over validation/, no GEE credentials needed
+tests/                  # 50 pytest tests (validation, config, survey, regressions), no GEE needed
 
 # ── Reports ──
-generate_report_maps.py # Static publication-quality maps (PNG, 300 DPI)
-generate_publication_maps.py # Publication figure set
-generate_pdf_report.py  # Automated PDF findings report
-generate_chapter_thumbnails.py # GEE thumbnails; writes OUTSIDE this repo (see ledger)
+generate_report_maps.py # Static publication-quality maps (PNG, 200 DPI; lazy GEE init)
+generate_publication_maps.py # Publication figure set (PNG, 200 DPI; lazy GEE init)
+generate_pdf_report.py  # Automated PDF findings report (static template; see ledger)
+generate_chapter_thumbnails.py # GEE thumbnails (defaults to outputs/chapter_thumbnails, BD_GIS_THUMBNAIL_DIR)
 run_divisions.py        # Runs the pipeline once per division
+scripts/verify.sh       # Fast local verification suite (lint, syntax, tests, privacy, links)
 
 # ── Outputs ──
 outputs/                # rivers/ floods/ haors/ changes/ nightlights/ urbanization/
@@ -142,11 +144,12 @@ outputs/                # rivers/ floods/ haors/ changes/ nightlights/ urbanizat
 
 ### GEE Patterns
 - All computation runs server-side via `ee.*`: operations are lazy
-- `_resolve_ee()` in `run_pipeline.py` converts ee objects to Python with SIGALRM timeout
+- `_resolve_ee()` in `run_pipeline.py` converts ee objects to Python with `ThreadPoolExecutor` timeout
 - Always use `bestEffort=True` and `maxPixels=cfg.MAX_PIXELS` on `reduceRegion()`
 - National-scale reductions: `scale=300-1000`; sub-national: `scale=30-100`
 - National water occurrence uses tiled processing via `tiling.py`
 - GEE project: `cfg.GEE_PROJECT`, from the `GEE_PROJECT` env var, defaulting to `gen-lang-client-0432004086` (the author's project). Never hardcode it in a module.
+- Survey/thumbnail overrides: `BD_GIS_DHS_DIR`, `BD_GIS_IPUMS_PATH`, `BD_GIS_THUMBNAIL_DIR` (never hardcode machine-specific paths).
 
 ### Geographic Reference Points
 - **Urban centers** (`cfg.URBAN_CENTERS`): 10 cities with lat/lon/radius for focused analysis
@@ -168,7 +171,7 @@ outputs/                # rivers/ floods/ haors/ changes/ nightlights/ urbanizat
 - All modules depend on: `config.py`, `data_acquisition.py`, `export_utils.py`
 
 ### Geographic Reference Data in Modules
-- `slum_mapping.py`: `KNOWN_SLUM_AREAS`: 9 known slum locations (Dhaka, Chittagong, Khulna)
+- `slum_mapping.py`: `KNOWN_SLUM_AREAS`: 12 known slum locations (Dhaka, Chittagong, Khulna, Sylhet, Rajshahi, Rangpur)
 - `coastal.py`: `COASTAL_DISTRICTS`, `COASTAL_BOUNDS`, `CYCLONE_LANDFALL_POINTS` (8 cyclones)
 - `health_risk.py`: `ARSENIC_HOTSPOTS`: 8 known high-arsenic groundwater zones
 - `energy.py`: `SOLAR_RADIATION` config for ERA5 shortwave radiation
@@ -180,15 +183,15 @@ outputs/                # rivers/ floods/ haors/ changes/ nightlights/ urbanizat
 - Each analysis module has a `run_<name>_analysis(region)` entry point
 - `run_pipeline.py` handles: GEE init, output dirs, ee.Number resolution, CSV export
 - Error handling: try/except per feature, print failure message, continue pipeline
-- Timeouts: `signal.SIGALRM`: 300s for getInfo, 600s per river
+- Timeouts: `ThreadPoolExecutor` (`future.result(timeout=...)`): 300s for getInfo, 600s per river
 - Export filenames: lowercase, underscores, include year/period
-- Maps: interactive `.html`, static `.png` at 300 DPI
+- Maps: interactive `.html`, static report/publication PNGs at 200 DPI, matplotlib charts at 300 DPI
 
 ## Common Pitfalls
 
 - **Do NOT call `.getInfo()` on large images without `bestEffort=True`**
 - **Do NOT use `otsu` at national scope**: computation timeouts
-- **SIGALRM only works on Unix/macOS**: not Windows
+- **FAO GAUL 2015 division names**: `Barishal`/`Chattogram` map via `cfg.GAUL_DIVISION_ALIASES` to `Barisal`/`Chittagong`; `Mymensingh` is absent in GAUL 2015 level 1
 - **ee.Image operations are lazy**: errors appear at `.getInfo()` / export time
 - **DMSP and VIIRS have different radiance scales**: do not directly compare raw values across the 2013/2014 boundary
 - **Dynamic World starts 2015**: no construction detection before that

@@ -185,7 +185,6 @@ def plot_flood_time_series(time_series, save_path=None):
     years = [ts["year"] for ts in time_series]
     dry = [ts["dry_area_km2"] for ts in time_series]
     monsoon = [ts["monsoon_area_km2"] for ts in time_series]
-    seasonal = [ts["seasonal_area_km2"] for ts in time_series]
 
     fig, ax = plt.subplots(figsize=(14, 6))
     ax.plot(years, dry, "o-", color="brown", label="Dry Season Water", markersize=4)
@@ -239,7 +238,7 @@ def plot_erosion_rates(erosion_data, river_name, save_path=None):
     rates = [d["rate_ha_per_year"] for d in erosion_data]
 
     fig, ax = plt.subplots(figsize=(10, 5))
-    bars = ax.bar(periods, rates, color="firebrick", edgecolor="black")
+    ax.bar(periods, rates, color="firebrick", edgecolor="black")
     ax.set_xlabel("Period", fontsize=12)
     ax.set_ylabel("Erosion Rate (ha/year)", fontsize=12)
     ax.set_title(f"{river_name} – Bank Erosion Rates", fontsize=14)

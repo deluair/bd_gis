@@ -143,8 +143,8 @@ def analyze_extreme_flood(year, region=None):
         try:
             ref = get_annual_water_extents(y, region)
             ref_monsoon_areas.append(ref["monsoon_area_km2"])
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Extreme flood ref year {y} skipped: {e}")
 
     if ref_monsoon_areas:
         avg_ref = ee.Number(0)
@@ -217,9 +217,12 @@ def build_district_time_series(start_year, end_year, districts_fc=None):
     """
     if districts_fc is None:
         admin = get_admin_boundaries()
-        districts_fc = admin.filter(
-            ee.Filter.inList("ADM2_NAME", cfg.DISTRICTS)
-        )
+        if cfg.DISTRICTS is not None:
+            districts_fc = admin.filter(
+                ee.Filter.inList("ADM2_NAME", cfg.DISTRICTS)
+            )
+        else:
+            districts_fc = admin
 
     results = []
     for year in range(start_year, end_year + 1):
@@ -255,8 +258,8 @@ def compute_flood_frequency(start_year, end_year, region=None):
         try:
             extents = get_annual_water_extents(year, region)
             flood_images.append(extents["monsoon_water"].selfMask().rename("flood"))
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Flood frequency year {year} skipped: {e}")
 
     if not flood_images:
         return ee.Image.constant(0).rename("flood_frequency")

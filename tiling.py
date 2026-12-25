@@ -60,7 +60,8 @@ def merge_area_tiles(tile_results):
             if isinstance(area, (ee.Number, ee.ComputedObject)):
                 try:
                     area = area.getInfo()
-                except Exception:
+                except Exception as e:
+                    print(f"  WARNING: tile {name} area resolution failed: {e}")
                     continue
             if area is not None:
                 total += area

@@ -61,13 +61,16 @@ def compute_waterlogging_risk(year, region, scale=1000):
 
 def compute_heat_stress(year, region, scale=1000):
     """
-    Heat stress risk: number of extreme heat days (LST > 40C).
-    Uses MODIS LST 8-day composites.
+    Heat stress risk: count of QA-filtered 8-day MODIS LST composites > 40C.
+    Uses MODIS LST 8-day composites (MOD11A2).
     """
+    from climate import _mask_lst_quality
+
     col = (
         ee.ImageCollection(cfg.MODIS_LST["collection"])
         .filterDate(f"{year}-03-01", f"{year}-10-31")
         .filterBounds(region)
+        .map(_mask_lst_quality)
         .select(cfg.MODIS_LST["day_band"])
     )
 
@@ -204,8 +207,8 @@ def compute_health_risk_index(year, region, scale=1000):
         indicators.append(heat_norm)
         weights.append(w_heat_stress)
         included.append("heat_stress")
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  WARNING: heat_stress failed ({e}), excluded from health risk index")
 
     # 3. Population density (higher pop = higher exposure)
     try:
@@ -215,8 +218,8 @@ def compute_health_risk_index(year, region, scale=1000):
         indicators.append(pop_norm)
         weights.append(w_pop_density)
         included.append("pop_density")
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  WARNING: pop_density failed ({e}), excluded from health risk index")
 
     # 4. Air pollution (if available)
     pollution = compute_air_pollution_risk(year, region)
@@ -235,8 +238,8 @@ def compute_health_risk_index(year, region, scale=1000):
         indicators.append(veg_risk)
         weights.append(w_veg_deficit)
         included.append("veg_deficit")
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  WARNING: veg_deficit failed ({e}), excluded from health risk index")
 
     if not indicators:
         return None

@@ -1,11 +1,14 @@
 """Generate Google Earth Engine thumbnails for the Satellite Bangladesh series.
 
-Produces five JPG thumbnails (one per chapter) at app/web/static/satellite/.
-Each thumbnail is sourced from real GEE imagery, no fabricated visuals.
+Produces five JPG thumbnails (one per chapter). Output defaults to
+outputs/chapter_thumbnails/ and can be overridden with BD_GIS_THUMBNAIL_DIR
+or --out-dir. Each thumbnail is sourced from real GEE imagery.
 """
 
 from __future__ import annotations
 
+import argparse
+import os
 import urllib.request
 from pathlib import Path
 
@@ -13,13 +16,25 @@ import ee
 
 import config as cfg
 
-ee.Initialize(project=cfg.GEE_PROJECT)
-
-OUT = Path(__file__).resolve().parent.parent / "app" / "web" / "static" / "satellite"
-OUT.mkdir(parents=True, exist_ok=True)
-
-BD_BOUNDS = ee.Geometry.Rectangle([88.0, 20.5, 92.7, 26.7])
+OUT = Path(
+    os.environ.get(
+        "BD_GIS_THUMBNAIL_DIR",
+        os.path.join(cfg.OUTPUT_DIR, "chapter_thumbnails"),
+    )
+)
+BD_BOUNDS = None
 DIM = "1200x800"
+
+
+def _init_runtime(out_dir: Path | None = None) -> Path:
+    """Initialize Earth Engine and prepare output directory lazily."""
+    global OUT, BD_BOUNDS
+    if out_dir is not None:
+        OUT = Path(out_dir)
+    ee.Initialize(project=cfg.GEE_PROJECT)
+    OUT.mkdir(parents=True, exist_ok=True)
+    BD_BOUNDS = ee.Geometry.Rectangle([88.0, 20.5, 92.7, 26.7])
+    return OUT
 
 
 def fetch(url: str, path: Path) -> None:
@@ -175,8 +190,17 @@ def dividing() -> None:
     fetch(url, OUT / "dividing.jpg")
 
 
-def main() -> None:
-    print(f"Saving thumbnails to {OUT}")
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Generate GEE chapter thumbnails.")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Destination directory (default: BD_GIS_THUMBNAIL_DIR or outputs/chapter_thumbnails)",
+    )
+    args = parser.parse_args(argv)
+    out = _init_runtime(args.out_dir)
+    print(f"Saving thumbnails to {out}")
     for fn in (drowning, glowing, greening, eroding, dividing):
         try:
             fn()

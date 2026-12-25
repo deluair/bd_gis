@@ -16,8 +16,10 @@ import zipfile
 from collections import defaultdict
 
 DHS_DIR = os.path.expanduser(
-    "~/Library/CloudStorage/OneDrive-UniversityofTennessee/"
-    "bd_data_repository/dhs_downloads"
+    os.environ.get(
+        "BD_GIS_DHS_DIR",
+        os.path.join(os.path.dirname(__file__), "local_data", "dhs"),
+    )
 )
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "outputs", "poverty")
 
@@ -168,15 +170,13 @@ def aggregate_by_division(records):
     return results
 
 
-def process_survey(zip_name, label):
+def process_survey(zip_name, label, dhs_dir=None):
     """Process a single DHS survey zip file."""
-    zip_path = os.path.join(DHS_DIR, zip_name)
+    base_dir = DHS_DIR if dhs_dir is None else dhs_dir
+    zip_path = os.path.join(base_dir, zip_name)
     if not os.path.exists(zip_path):
         print(f"  {zip_name} not found, skipping")
         return None
-
-    # Find FL zip (flat file)
-    prefix = zip_name.replace(".zip", "")
 
     # Extract to temp
     import tempfile

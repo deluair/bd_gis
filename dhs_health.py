@@ -9,13 +9,16 @@ Key indicators:
 """
 import csv
 import os
+import shutil
 import tempfile
 import zipfile
 from collections import defaultdict
 
 DHS_DIR = os.path.expanduser(
-    "~/Library/CloudStorage/OneDrive-UniversityofTennessee/"
-    "bd_data_repository/dhs_downloads"
+    os.environ.get(
+        "BD_GIS_DHS_DIR",
+        os.path.join(os.path.dirname(__file__), "local_data", "dhs"),
+    )
 )
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "outputs")
 
@@ -67,37 +70,43 @@ def read_int(line, col_map, field, default=0):
         return default
 
 
-def extract_from_zip(zip_name):
+def extract_from_zip(zip_name, dhs_dir=None):
     """Extract DAT and DCT from a DHS zip file, return (dat_path, col_map, tmpdir)."""
-    zip_path = os.path.join(DHS_DIR, zip_name)
+    base_dir = DHS_DIR if dhs_dir is None else dhs_dir
+    zip_path = os.path.join(base_dir, zip_name)
     if not os.path.exists(zip_path):
         return None, None, None
 
     tmpdir = tempfile.mkdtemp()
-    with zipfile.ZipFile(zip_path) as zf:
-        zf.extractall(tmpdir)
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(tmpdir)
 
-    dat_file = dct_file = None
-    for root, dirs, files in os.walk(tmpdir):
-        for fn in files:
-            if fn.upper().endswith(".DAT"):
-                dat_file = os.path.join(root, fn)
-            if fn.upper().endswith(".DCT"):
-                dct_file = os.path.join(root, fn)
+        dat_file = dct_file = None
+        for root, dirs, files in os.walk(tmpdir):
+            for fn in files:
+                if fn.upper().endswith(".DAT"):
+                    dat_file = os.path.join(root, fn)
+                if fn.upper().endswith(".DCT"):
+                    dct_file = os.path.join(root, fn)
 
-    if not dat_file or not dct_file:
-        return None, None, tmpdir
+        if not dat_file or not dct_file:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+            return None, None, None
 
-    col_map = parse_dct(dct_file)
-    return dat_file, col_map, tmpdir
+        col_map = parse_dct(dct_file)
+        return dat_file, col_map, tmpdir
+    except Exception:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        raise
 
 
-def process_kids_recode(zip_name, label):
+def process_kids_recode(zip_name, label, dhs_dir=None):
     """Extract child health indicators from KR dataset.
     Key vars: hw70 (height-for-age z), hw71 (weight-for-height z), hw72 (weight-for-age z),
     h11 (diarrhea), h22 (ARI/fever), h2-h9 (vaccinations), v024 (division), v005 (weight)."""
     print(f"\n=== {label}: Kids Recode ({zip_name}) ===")
-    dat_path, col_map, tmpdir = extract_from_zip(zip_name)
+    dat_path, col_map, tmpdir = extract_from_zip(zip_name, dhs_dir=dhs_dir)
     if not dat_path:
         print("  Not found or no DAT/DCT")
         return None
@@ -118,73 +127,72 @@ def process_kids_recode(zip_name, label):
         "bcg": 0, "measles": 0, "vacc_total": 0,
     })
 
-    with open(dat_path, encoding="latin-1") as f:
-        for line in f:
-            div = read_int(line, col_map, "v024")
-            wt = read_int(line, col_map, "v005", 1000000) / 1000000.0
-            div_name = DHS_DIVISION_CODES.get(div, f"code_{div}")
+    try:
+        with open(dat_path, encoding="latin-1") as f:
+            for line in f:
+                div = read_int(line, col_map, "v024")
+                wt = read_int(line, col_map, "v005", 1000000) / 1000000.0
+                div_name = DHS_DIVISION_CODES.get(div, f"code_{div}")
 
-            d = div_data[div_name]
-            d["count"] += 1
-            d["weight"] += wt
+                d = div_data[div_name]
+                d["count"] += 1
+                d["weight"] += wt
 
-            # Anthropometry (z-scores, 2 implied decimals in DHS)
-            # Stunted: HAZ < -200, severe: < -300
-            if has_hw70:
-                haz = read_int(line, col_map, "hw70", 9999)
-                if -600 <= haz <= 600:
-                    if haz < -200:
-                        d["stunted"] += wt
-                    if haz < -300:
-                        d["stunted_severe"] += wt
+                # Anthropometry (z-scores, 2 implied decimals in DHS)
+                # Stunted: HAZ < -200, severe: < -300
+                if has_hw70:
+                    haz = read_int(line, col_map, "hw70", 9999)
+                    if -600 <= haz <= 600:
+                        if haz < -200:
+                            d["stunted"] += wt
+                        if haz < -300:
+                            d["stunted_severe"] += wt
 
-            hw71 = read_int(line, col_map, "hw71", 9999) if "hw71" in col_map else 9999
-            if -500 <= hw71 <= 500:
-                if hw71 < -200:
-                    d["wasted"] += wt
-                if hw71 < -300:
-                    d["wasted_severe"] += wt
+                hw71 = read_int(line, col_map, "hw71", 9999) if "hw71" in col_map else 9999
+                if -500 <= hw71 <= 500:
+                    if hw71 < -200:
+                        d["wasted"] += wt
+                    if hw71 < -300:
+                        d["wasted_severe"] += wt
 
-            hw72 = read_int(line, col_map, "hw72", 9999) if "hw72" in col_map else 9999
-            if -600 <= hw72 <= 600:
-                if hw72 < -200:
-                    d["underweight"] += wt
-                if hw72 < -300:
-                    d["underweight_severe"] += wt
+                hw72 = read_int(line, col_map, "hw72", 9999) if "hw72" in col_map else 9999
+                if -600 <= hw72 <= 600:
+                    if hw72 < -200:
+                        d["underweight"] += wt
+                    if hw72 < -300:
+                        d["underweight_severe"] += wt
 
-            # Diarrhea in last 2 weeks
-            if has_h11:
-                h11 = read_int(line, col_map, "h11", 9)
-                if h11 in (0, 1, 2):
-                    d["diarrhea_total"] += wt
-                    if h11 in (1, 2):
-                        d["diarrhea"] += wt
+                # Diarrhea in last 2 weeks
+                if has_h11:
+                    h11 = read_int(line, col_map, "h11", 9)
+                    if h11 in (0, 1, 2):
+                        d["diarrhea_total"] += wt
+                        if h11 in (1, 2):
+                            d["diarrhea"] += wt
 
-            # Fever in last 2 weeks
-            if "h22" in col_map:
-                h22 = read_int(line, col_map, "h22", 9)
-                if h22 in (0, 1):
-                    d["fever_total"] += wt
-                    if h22 == 1:
-                        d["fever"] += wt
+                # Fever in last 2 weeks
+                if "h22" in col_map:
+                    h22 = read_int(line, col_map, "h22", 9)
+                    if h22 in (0, 1):
+                        d["fever_total"] += wt
+                        if h22 == 1:
+                            d["fever"] += wt
 
-            # BCG vaccination
-            if "h2" in col_map:
-                h2 = read_int(line, col_map, "h2", 9)
-                if h2 in (0, 1, 2, 3):
-                    d["vacc_total"] += wt
-                    if h2 in (1, 2, 3):
-                        d["bcg"] += wt
+                # BCG vaccination
+                if "h2" in col_map:
+                    h2 = read_int(line, col_map, "h2", 9)
+                    if h2 in (0, 1, 2, 3):
+                        d["vacc_total"] += wt
+                        if h2 in (1, 2, 3):
+                            d["bcg"] += wt
 
-            # Measles
-            if "h9" in col_map:
-                h9 = read_int(line, col_map, "h9", 9)
-                if h9 in (1, 2, 3):
-                    d["measles"] += wt
-
-    # Cleanup
-    import shutil
-    shutil.rmtree(tmpdir, ignore_errors=True)
+                # Measles
+                if "h9" in col_map:
+                    h9 = read_int(line, col_map, "h9", 9)
+                    if h9 in (1, 2, 3):
+                        d["measles"] += wt
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     results = []
     for div_name, d in sorted(div_data.items()):
@@ -208,12 +216,12 @@ def process_kids_recode(zip_name, label):
     return results
 
 
-def process_women_recode(zip_name, label):
+def process_women_recode(zip_name, label, dhs_dir=None):
     """Extract women's health indicators from IR dataset.
     Key vars: v024 (division), v005 (weight), v313 (current contraception),
     m14 (antenatal visits), m15 (delivery place), v201 (children ever born)."""
     print(f"\n=== {label}: Women's Recode ({zip_name}) ===")
-    dat_path, col_map, tmpdir = extract_from_zip(zip_name)
+    dat_path, col_map, tmpdir = extract_from_zip(zip_name, dhs_dir=dhs_dir)
     if not dat_path:
         print("  Not found or no DAT/DCT")
         return None
@@ -228,47 +236,47 @@ def process_women_recode(zip_name, label):
         "total_children": 0,
     })
 
-    with open(dat_path, encoding="latin-1") as f:
-        for line in f:
-            div = read_int(line, col_map, "v024")
-            wt = read_int(line, col_map, "v005", 1000000) / 1000000.0
-            div_name = DHS_DIVISION_CODES.get(div, f"code_{div}")
+    try:
+        with open(dat_path, encoding="latin-1") as f:
+            for line in f:
+                div = read_int(line, col_map, "v024")
+                wt = read_int(line, col_map, "v005", 1000000) / 1000000.0
+                div_name = DHS_DIVISION_CODES.get(div, f"code_{div}")
 
-            d = div_data[div_name]
-            d["count"] += 1
-            d["weight"] += wt
+                d = div_data[div_name]
+                d["count"] += 1
+                d["weight"] += wt
 
-            # Current contraception use
-            if "v313" in col_map:
-                v313 = read_int(line, col_map, "v313", 9)
-                if v313 > 0 and v313 < 9:
-                    d["using_contraception"] += wt
-                if v313 == 3:  # modern method
-                    d["modern_method"] += wt
+                # Current contraception use
+                if "v313" in col_map:
+                    v313 = read_int(line, col_map, "v313", 9)
+                    if v313 > 0 and v313 < 9:
+                        d["using_contraception"] += wt
+                    if v313 == 3:  # modern method
+                        d["modern_method"] += wt
 
-            # Antenatal care (4+ visits)
-            if "m14" in col_map:
-                m14 = read_int(line, col_map, "m14", 99)
-                if m14 < 98:
-                    d["anc_total"] += wt
-                    if m14 >= 4:
-                        d["anc_4plus"] += wt
+                # Antenatal care (4+ visits)
+                if "m14" in col_map:
+                    m14 = read_int(line, col_map, "m14", 99)
+                    if m14 < 98:
+                        d["anc_total"] += wt
+                        if m14 >= 4:
+                            d["anc_4plus"] += wt
 
-            # Delivery place (facility vs home)
-            if "m15" in col_map:
-                m15 = read_int(line, col_map, "m15", 99)
-                if m15 < 98:
-                    d["delivery_total"] += wt
-                    if 20 <= m15 <= 49:  # facility codes
-                        d["facility_delivery"] += wt
+                # Delivery place (facility vs home)
+                if "m15" in col_map:
+                    m15 = read_int(line, col_map, "m15", 99)
+                    if m15 < 98:
+                        d["delivery_total"] += wt
+                        if 20 <= m15 <= 49:  # facility codes
+                            d["facility_delivery"] += wt
 
-            # Children ever born
-            if "v201" in col_map:
-                v201 = read_int(line, col_map, "v201", 0)
-                d["total_children"] += v201 * wt
-
-    import shutil
-    shutil.rmtree(tmpdir, ignore_errors=True)
+                # Children ever born
+                if "v201" in col_map:
+                    v201 = read_int(line, col_map, "v201", 0)
+                    d["total_children"] += v201 * wt
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     results = []
     for div_name, d in sorted(div_data.items()):

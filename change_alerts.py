@@ -20,13 +20,14 @@ def detect_forest_loss_alerts(year, region, tree_threshold=30, scale=None):
     if scale is None:
         scale = 300 if cfg.SCOPE == "national" else 30
 
+    max_loss_year = cfg.GLOBAL_FOREST_CHANGE.get("max_loss_year", 23)
     loss_offset = year - 2000
-    if loss_offset < 1 or loss_offset > 23:
+    if loss_offset < 1 or loss_offset > max_loss_year:
         return {
             "triggered": False,
             "severity": "none",
             "area_km2": 0.0,
-            "description": f"Hansen forest loss data not available for {year} (valid 2001-2023).",
+            "description": f"Hansen forest loss data not available for {year} (valid 2001-{2000 + max_loss_year}).",
         }
 
     try:
@@ -83,7 +84,7 @@ def detect_flood_anomaly(year, region, scale=None, lookback=10):
     try:
         def _monsoon_water_area(yr):
             col = (
-                ee.ImageCollection("JRC/GSW1_4/MonthlyHistory")
+                ee.ImageCollection(cfg.JRC_MONTHLY)
                 .filterBounds(region)
                 .filter(ee.Filter.calendarRange(7, 9, "month"))
                 .filter(ee.Filter.calendarRange(yr, yr, "year"))
@@ -108,8 +109,8 @@ def detect_flood_anomaly(year, region, scale=None, lookback=10):
                 val = _monsoon_water_area(yr).getInfo()
                 if val is not None:
                     baseline_values.append(val)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  Flood alert baseline {yr} skipped: {e}")
 
         target_area = _monsoon_water_area(year).getInfo() or 0.0
 
@@ -227,11 +228,14 @@ def detect_ndvi_anomaly(year, region, scale=1000, lookback=10):
     Returns dict with triggered, severity, area_km2, description.
     """
     try:
+        from vegetation import _mask_modis_vi_quality
+
         def _annual_mean_ndvi(yr):
             col = (
                 ee.ImageCollection(cfg.MODIS_NDVI["collection"])
                 .filterDate(f"{yr}-01-01", f"{yr}-12-31")
                 .filterBounds(region)
+                .map(_mask_modis_vi_quality)
                 .select(cfg.MODIS_NDVI["ndvi_band"])
             )
             scaled = col.mean().multiply(cfg.MODIS_NDVI["scale_factor"]).clip(region)
@@ -252,8 +256,8 @@ def detect_ndvi_anomaly(year, region, scale=1000, lookback=10):
                 val = _annual_mean_ndvi(yr).getInfo()
                 if val is not None:
                     baseline_values.append(val)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  NDVI alert baseline {yr} skipped: {e}")
 
         target_ndvi = _annual_mean_ndvi(year).getInfo()
         if target_ndvi is None:
@@ -294,6 +298,7 @@ def detect_ndvi_anomaly(year, region, scale=1000, lookback=10):
             ee.ImageCollection(cfg.MODIS_NDVI["collection"])
             .filterDate(f"{year}-01-01", f"{year}-12-31")
             .filterBounds(region)
+            .map(_mask_modis_vi_quality)
             .select(cfg.MODIS_NDVI["ndvi_band"])
         )
         ndvi_img = col_yr.mean().multiply(cfg.MODIS_NDVI["scale_factor"]).clip(region)
@@ -344,6 +349,7 @@ def detect_air_quality_spike(year, region, scale=1113, lookback=3):
                 ee.ImageCollection(no2_cfg["collection"])
                 .filterDate(f"{yr}-01-01", f"{yr}-12-31")
                 .filterBounds(region)
+                .map(lambda img: img.updateMask(img.select("qa_value").gte(0.75)))
                 .select(no2_cfg["band"])
             )
             mean_img = col.mean().clip(region)
@@ -364,8 +370,8 @@ def detect_air_quality_spike(year, region, scale=1113, lookback=3):
                 val = _annual_no2(yr).getInfo()
                 if val is not None:
                     baseline_values.append(val)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  NO2 alert baseline {yr} skipped: {e}")
 
         target_no2 = _annual_no2(year).getInfo()
         if target_no2 is None:
@@ -403,6 +409,7 @@ def detect_air_quality_spike(year, region, scale=1113, lookback=3):
             ee.ImageCollection(no2_cfg["collection"])
             .filterDate(f"{year}-01-01", f"{year}-12-31")
             .filterBounds(region)
+            .map(lambda img: img.updateMask(img.select("qa_value").gte(0.75)))
             .select(no2_cfg["band"])
         )
         no2_img = col_yr.mean().clip(region)

@@ -47,6 +47,7 @@ def compute_landcover_stats():
         results["total_area_km2"] = total_area
         print(f"    Forest 2000: {forest_2000:,.0f} km2 ({forest_2000/total_area*100:.1f}%)")
 
+        total_loss = 0.0
         if os.path.exists(loss_path):
             loss, _, _, _, _ = read_bd_raster(loss_path)
             # Loss year: 1-23 = 2001-2023

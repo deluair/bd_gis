@@ -34,6 +34,13 @@ DIVISIONS = {
     "sylhet":     {"center_lat": 24.90, "center_lon": 91.87},
 }
 
+# FAO GAUL 2015 level-1 ADM1_NAME spellings differ from BBS names for two divisions.
+# (GAUL 2015 also predates the creation of Mymensingh division from Dhaka.)
+GAUL_DIVISION_ALIASES = {
+    "barishal": "Barisal",
+    "chattogram": "Chittagong",
+}
+
 # ── Study Area Bounds ────────────────────────────────────────────────────────
 SYLHET_BOUNDS = {
     "west": 90.5, "south": 24.0, "east": 92.2, "north": 25.2,

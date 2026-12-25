@@ -20,8 +20,10 @@ import sys
 from collections import defaultdict
 
 IPUMS_PATH = os.path.expanduser(
-    "~/Library/CloudStorage/OneDrive-UniversityofTennessee/"
-    "bd_data_repository/ipumsi_bd_comprehensive_v3.csv.gz"
+    os.environ.get(
+        "BD_GIS_IPUMS_PATH",
+        os.path.join(os.path.dirname(__file__), "local_data", "ipums", "ipumsi_bd_comprehensive_v3.csv.gz"),
+    )
 )
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "outputs", "poverty")
 
@@ -158,13 +160,36 @@ def compute_household_deprivations(rows):
     }
 
 
-def process_ipums():
+def _accumulate_household(district_acc, result):
+    """Add one household's deprivation scores to its district-year accumulator."""
+    if not result or not result["geolev2"]:
+        return
+    dk = (result["year"], result["geolev2"])
+    acc = district_acc[dk]
+    w = result["hhwt"]
+    acc["sum_mpi"] += result["mpi"] * w
+    acc["sum_housing"] += result["housing"] * w
+    acc["sum_education"] += result["education"] * w
+    acc["sum_employment"] += result["employment"] * w
+    acc["sum_assets"] += result["assets"] * w
+    acc["sum_weight"] += w
+    acc["count"] += 1
+    acc["geolev1"] = result["geolev1"]
+    if result["urban"] == 2:
+        acc["urban_weight"] += w
+        acc["urban_count"] += 1
+
+
+def process_ipums(ipums_path=None, output_dir=None):
     """Stream through IPUMS CSV, compute MPI per household, aggregate to district."""
-    if not os.path.exists(IPUMS_PATH):
-        print(f"IPUMS file not found: {IPUMS_PATH}")
+    in_path = IPUMS_PATH if ipums_path is None else ipums_path
+    out_dir = OUTPUT_DIR if output_dir is None else output_dir
+    if not os.path.exists(in_path):
+        print(f"IPUMS file not found: {in_path}")
+        print("Set BD_GIS_IPUMS_PATH to your local IPUMS extract (.csv.gz).")
         sys.exit(1)
 
-    print(f"Reading {IPUMS_PATH}...")
+    print(f"Reading {in_path}...")
 
     # Accumulators: {(year, geolev2): {sum_mpi_weighted, sum_weight, count, ...}}
     district_acc = defaultdict(lambda: {
@@ -179,7 +204,7 @@ def process_ipums():
     current_rows = []
     hh_count = 0
 
-    with gzip.open(IPUMS_PATH, "rt") as f:
+    with gzip.open(in_path, "rt") as f:
         reader = csv.DictReader(f)
         for row in reader:
             serial = row.get("SERIAL", "")
@@ -189,23 +214,7 @@ def process_ipums():
             if key != (current_year, current_serial):
                 # Process previous household
                 if current_rows:
-                    result = compute_household_deprivations(current_rows)
-                    if result and result["geolev2"]:
-                        dk = (result["year"], result["geolev2"])
-                        acc = district_acc[dk]
-                        w = result["hhwt"]
-                        acc["sum_mpi"] += result["mpi"] * w
-                        acc["sum_housing"] += result["housing"] * w
-                        acc["sum_education"] += result["education"] * w
-                        acc["sum_employment"] += result["employment"] * w
-                        acc["sum_assets"] += result["assets"] * w
-                        acc["sum_weight"] += w
-                        acc["count"] += 1
-                        acc["geolev1"] = result["geolev1"]
-                        if result["urban"] == 2:
-                            acc["urban_weight"] += w
-                            acc["urban_count"] += 1
-
+                    _accumulate_household(district_acc, compute_household_deprivations(current_rows))
                     hh_count += 1
                     if hh_count % 500000 == 0:
                         print(f"  Processed {hh_count:,} households...")
@@ -218,27 +227,15 @@ def process_ipums():
 
     # Process last household
     if current_rows:
-        result = compute_household_deprivations(current_rows)
-        if result and result["geolev2"]:
-            dk = (result["year"], result["geolev2"])
-            acc = district_acc[dk]
-            w = result["hhwt"]
-            acc["sum_mpi"] += result["mpi"] * w
-            acc["sum_housing"] += result["housing"] * w
-            acc["sum_education"] += result["education"] * w
-            acc["sum_employment"] += result["employment"] * w
-            acc["sum_assets"] += result["assets"] * w
-            acc["sum_weight"] += w
-            acc["count"] += 1
-            acc["geolev1"] = result["geolev1"]
+        _accumulate_household(district_acc, compute_household_deprivations(current_rows))
         hh_count += 1
 
     print(f"  Total households: {hh_count:,}")
     print(f"  District-year cells: {len(district_acc)}")
 
     # Write output
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    path = os.path.join(OUTPUT_DIR, "ipums_district_mpi.csv")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "ipums_district_mpi.csv")
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow([

@@ -246,8 +246,8 @@ def compute_slum_index(year, region, scale=100):
         smod = get_ghsl_smod(year, region)
         urban_mask = smod.gte(21)
         slum_index = slum_index.updateMask(urban_mask)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"  WARNING: urban mask skipped for slum index ({e})")
 
     print(f"  Slum index indicators included: {included_indicators}")
     slum_index = slum_index.set("indicators_included", included_indicators)
@@ -358,7 +358,8 @@ def run_slum_analysis(region):
     print("\n  Computing slum probability index 2020...")
     try:
         results["slum_index_2020"] = compute_slum_index(2020, region)
-        results["slum_risk_2020"] = classify_slum_risk(results["slum_index_2020"])
+        if results["slum_index_2020"] is not None:
+            results["slum_risk_2020"] = classify_slum_risk(results["slum_index_2020"])
     except Exception as e:
         print(f"    Slum index skipped: {e}")
 

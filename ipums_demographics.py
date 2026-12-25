@@ -5,11 +5,14 @@ Outputs: age pyramids, dependency ratios, religion, disability, family structure
 import csv
 import gzip
 import os
+import sys
 from collections import defaultdict
 
 IPUMS_PATH = os.path.expanduser(
-    "~/Library/CloudStorage/OneDrive-UniversityofTennessee/"
-    "bd_data_repository/ipumsi_bd_comprehensive_v3.csv.gz"
+    os.environ.get(
+        "BD_GIS_IPUMS_PATH",
+        os.path.join(os.path.dirname(__file__), "local_data", "ipums", "ipumsi_bd_comprehensive_v3.csv.gz"),
+    )
 )
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "outputs", "demographics")
 
@@ -28,9 +31,16 @@ def parse_float(v, default=0.0):
         return default
 
 
-def process():
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    print(f"Reading {IPUMS_PATH}...")
+def process(ipums_path=None, output_dir=None):
+    in_path = IPUMS_PATH if ipums_path is None else ipums_path
+    out_dir = OUTPUT_DIR if output_dir is None else output_dir
+    if not os.path.exists(in_path):
+        print(f"IPUMS file not found: {in_path}")
+        print("Set BD_GIS_IPUMS_PATH to your local IPUMS extract (.csv.gz).")
+        sys.exit(1)
+
+    os.makedirs(out_dir, exist_ok=True)
+    print(f"Reading {in_path}...")
 
     # Accumulators by (year, geolev2)
     acc = defaultdict(lambda: {
@@ -50,7 +60,7 @@ def process():
     })
 
     n = 0
-    with gzip.open(IPUMS_PATH, "rt") as f:
+    with gzip.open(in_path, "rt") as f:
         reader = csv.DictReader(f)
         for row in reader:
             n += 1
@@ -147,7 +157,7 @@ def process():
     print(f"  Total: {n:,} rows, {len(acc)} district-year cells")
 
     # 1. Summary indicators by district
-    path = os.path.join(OUTPUT_DIR, "ipums_district_demographics.csv")
+    path = os.path.join(out_dir, "ipums_district_demographics.csv")
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow([
@@ -185,7 +195,7 @@ def process():
     print(f"  Wrote {path}")
 
     # 2. Age pyramids (5-year bins by district)
-    path = os.path.join(OUTPUT_DIR, "ipums_age_pyramids.csv")
+    path = os.path.join(out_dir, "ipums_age_pyramids.csv")
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["year", "geolev2", "age_bin", "population_weighted"])
@@ -195,7 +205,7 @@ def process():
     print(f"  Wrote {path}")
 
     # 3. Religion by district
-    path = os.path.join(OUTPUT_DIR, "ipums_religion.csv")
+    path = os.path.join(out_dir, "ipums_religion.csv")
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["year", "geolev2", "religion", "population_weighted", "pct"])

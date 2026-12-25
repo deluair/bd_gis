@@ -149,7 +149,6 @@ def compute_avg_seasonal_cycle(haor_name, years=None):
     if years is None:
         years = list(range(2015, 2024))  # recent decade
 
-    region = get_haor_roi(haor_name)
     monthly_sums = {m: [] for m in range(1, 13)}
 
     for year in years:
@@ -158,7 +157,17 @@ def compute_avg_seasonal_cycle(haor_name, years=None):
             if entry["area_km2"] is not None:
                 monthly_sums[entry["month"]].append(entry["area_km2"])
 
-    return {m: (sum(v) / len(v)) if v else None for m, v in monthly_sums.items()}
+    def _avg_values(values):
+        if not values:
+            return None
+        if any(isinstance(val, (ee.Number, ee.ComputedObject)) for val in values):
+            total = ee.Number(0)
+            for val in values:
+                total = total.add(val)
+            return total.divide(len(values))
+        return sum(values) / len(values)
+
+    return {m: _avg_values(v) for m, v in monthly_sums.items()}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

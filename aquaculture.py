@@ -20,23 +20,8 @@ import config as cfg
 # Aquaculture Zone Configuration
 # ═══════════════════════════════════════════════════════════════════════════════
 
-AQUACULTURE_ZONES = {
-    "khulna_coastal": {
-        "districts": ["Khulna", "Satkhira", "Bagerhat"],
-        "bounds": {"west": 88.8, "south": 21.8, "east": 89.9, "north": 22.9},
-        "description": "Southwest shrimp belt (Sundarbans fringe)",
-    },
-    "coxs_bazar_coastal": {
-        "districts": ["Cox's Bazar"],
-        "bounds": {"west": 91.8, "south": 20.7, "east": 92.4, "north": 21.9},
-        "description": "Southeast coastal aquaculture zone",
-    },
-    "noakhali_feni": {
-        "districts": ["Noakhali", "Feni", "Lakshmipur"],
-        "bounds": {"west": 90.8, "south": 22.4, "east": 91.6, "north": 23.2},
-        "description": "Lower Meghna coastal fringe",
-    },
-}
+# Re-export from config.py (single source of truth)
+AQUACULTURE_ZONES = cfg.AQUACULTURE_ZONES
 
 # Spectral thresholds for pond detection
 NDWI_POND_MIN = 0.1          # ponds show positive NDWI (water present)
@@ -109,7 +94,7 @@ def detect_aquaculture_ponds(year, region):
     if use_sentinel:
         col = (
             ee.ImageCollection(cfg.SENTINEL2_BANDS["collection"])
-            .filterDate(f"{year}-11-01", f"{year}-03-01".replace(str(year), str(year + 1)))
+            .filterDate(f"{year}-11-01", f"{year + 1}-03-01")
             .filterBounds(region)
             .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 20))
         )

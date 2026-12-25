@@ -159,11 +159,11 @@ def compute_water_stats_local():
 def compute_rainfall_stats_local(year):
     """Compute rainfall stats from CHIRPS monthly GeoTIFFs.
 
-    Expects files in local_data/chirps/ named like chirps_<year>_<MM>.tif.
+    Searches local_data/chirps/ first, falling back to local_data/ (where
+    download_local.py writes clipped CHIRPS files).
     Returns dict with annual_mean_mm, annual_max_mm, monsoon_total_mm.
     """
     t0 = time.perf_counter()
-    chirps_dir = LOCAL_DATA / "chirps"
 
     monthly_means = []
     monthly_maxes = []
@@ -171,9 +171,12 @@ def compute_rainfall_stats_local(year):
 
     for month in range(1, 13):
         try:
-            path = _find_file(f"*{year}*{month:02d}*", subdir="chirps")
+            path = _find_file(f"*{year}*{month:02d}*.tif", subdir="chirps")
         except FileNotFoundError:
-            continue
+            try:
+                path = _find_file(f"*chirps*{year}*{month:02d}*.tif")
+            except FileNotFoundError:
+                continue
 
         data, _, _ = _read_bd(path)
         valid = data[data > 0]
@@ -214,7 +217,10 @@ def compute_population_stats_local():
     """
     t0 = time.perf_counter()
 
-    pop_path = _find_file("*bgd_ppp*") or _find_file("*worldpop*")
+    try:
+        pop_path = _find_file("*bgd_ppp*")
+    except FileNotFoundError:
+        pop_path = _find_file("*worldpop*")
     pop, _, px_area = _read_bd(pop_path)
 
     # WorldPop uses nodata values (often -99999 or very negative)

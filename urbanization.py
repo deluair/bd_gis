@@ -109,6 +109,8 @@ def compute_builtup_timeseries(region, scale=100):
 
 def compute_urbanization_rate(year1, year2, region, scale=None):
     """Compute annual urbanization rate between two epochs."""
+    if year1 == year2:
+        raise ValueError(f"year1 and year2 must differ, got {year1}")
     if scale is None:
         scale = 300 if cfg.SCOPE == "national" else 100
 

@@ -29,12 +29,24 @@ def get_country_boundary():
     )
 
 
+def resolve_gaul_division_name(division_name):
+    """Map BBS division names (e.g. Barishal, Chattogram) to FAO GAUL 2015 ADM1_NAME."""
+    key = division_name.strip().lower()
+    if key == "mymensingh":
+        print(
+            "  WARNING: FAO GAUL 2015 level-1 boundaries predate Mymensingh division; "
+            "ADM1_NAME='Mymensingh' is absent in GAUL 2015."
+        )
+    return cfg.GAUL_DIVISION_ALIASES.get(key, division_name.strip().title())
+
+
 def get_division_boundary(division_name):
     """Return a division boundary from FAO GAUL Level 1."""
+    gaul_name = resolve_gaul_division_name(division_name)
     return (
         ee.FeatureCollection(cfg.ADMIN_L1)
         .filter(ee.Filter.eq("ADM0_NAME", cfg.COUNTRY_NAME))
-        .filter(ee.Filter.eq("ADM1_NAME", division_name))
+        .filter(ee.Filter.eq("ADM1_NAME", gaul_name))
         .geometry()
     )
 
@@ -65,8 +77,7 @@ def get_study_area():
         district_name = cfg.SCOPE.split(":", 1)[1]
         return get_district_boundary(district_name)
     elif cfg.SCOPE in cfg.DIVISIONS:
-        div_name = cfg.SCOPE.title()
-        return get_division_boundary(div_name)
+        return get_division_boundary(cfg.SCOPE)
     else:
         b = cfg.STUDY_AREA_BOUNDS
         return ee.Geometry.Rectangle([b["west"], b["south"], b["east"], b["north"]])
@@ -286,4 +297,4 @@ def get_district_boundaries(district_names=None):
     if district_names is None:
         # National scope: return all districts
         return admin
-    return admin.filter(ee.Filter.inList("ADM1_NAME", district_names))
+    return admin.filter(ee.Filter.inList("ADM2_NAME", district_names))

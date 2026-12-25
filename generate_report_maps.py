@@ -20,19 +20,27 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ee
 
 import config as cfg
-
-ee.Initialize(project=cfg.GEE_PROJECT)
-
 from data_acquisition import get_jrc_water, get_seasonal_composite, get_srtm_dem, get_study_area
 from water_change import classify_water_persistence, compute_water_occurrence
 from water_classification import classify_water
 
 OUT = cfg.OUTPUT_DIR
-os.makedirs(os.path.join(OUT, "report_maps"), exist_ok=True)
-
-REGION = get_study_area()
+REGION = None
 DIMS = 2048 if cfg.SCOPE == "national" else 1024
 TITLE_PREFIX = cfg.scope_label()
+
+
+def _init_runtime():
+    """Initialize Earth Engine, study area, and output directory lazily."""
+    global OUT, REGION, DIMS, TITLE_PREFIX
+    OUT = cfg.OUTPUT_DIR
+    os.makedirs(os.path.join(OUT, "report_maps"), exist_ok=True)
+    if REGION is None:
+        ee.Initialize(project=cfg.GEE_PROJECT)
+        REGION = get_study_area()
+    DIMS = 2048 if cfg.SCOPE == "national" else 1024
+    TITLE_PREFIX = cfg.scope_label()
+    return REGION
 
 
 def get_plot_extent():
@@ -45,10 +53,12 @@ EXTENT = get_plot_extent()
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def fetch_thumb(ee_image, vis_params, region=None, dims=DIMS):
+def fetch_thumb(ee_image, vis_params, region=None, dims=None):
     """Download a GEE thumbnail and return as numpy array."""
     if region is None:
-        region = REGION
+        region = REGION if REGION is not None else _init_runtime()
+    if dims is None:
+        dims = DIMS
     params = {**vis_params, "region": region, "dimensions": dims, "format": "png"}
     url = ee_image.getThumbURL(params)
     print(f"  Fetching: {url[:90]}...")
@@ -59,6 +69,7 @@ def fetch_thumb(ee_image, vis_params, region=None, dims=DIMS):
 
 
 def save_fig(fig, name):
+    os.makedirs(os.path.join(OUT, "report_maps"), exist_ok=True)
     path = os.path.join(OUT, "report_maps", name)
     fig.savefig(path, dpi=200, bbox_inches="tight", facecolor="white")
     plt.close(fig)
@@ -93,7 +104,7 @@ def map_study_area():
     # Colorbar
     sm = plt.cm.ScalarMappable(cmap=plt.cm.RdYlGn_r, norm=plt.Normalize(0, 50))
     sm.set_array([])
-    cbar = fig.colorbar(sm, ax=ax, shrink=0.7, label="Elevation (m)")
+    fig.colorbar(sm, ax=ax, shrink=0.7, label="Elevation (m)")
 
     return save_fig(fig, "01_study_area_dem.png")
 
@@ -272,7 +283,6 @@ def map_river_corridors():
     fig, ax = plt.subplots(figsize=(10, 8))
     ax.imshow(arr_bg, extent=EXTENT, aspect="auto")
     # Overlay water (transparent where white)
-    water_rgba = arr_water.copy().astype(float) / 255.0
     mask = (arr_water[:, :, :3].sum(axis=2) < 600)  # non-white pixels
     water_overlay = np.zeros((*arr_water.shape[:2], 4))
     water_overlay[mask, 0] = 0.0
@@ -332,6 +342,7 @@ def map_multiyear():
 
 if __name__ == "__main__":
     print("Generating report maps from GEE...\n")
+    _init_runtime()
 
     paths = []
     paths.append(map_study_area())

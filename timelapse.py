@@ -194,21 +194,22 @@ def generate_ndvi_timelapse(region=None, start_year=2000, end_year=2024):
 # Water extent (monsoon season)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def generate_water_timelapse(region=None, start_year=1985, end_year=2024):
+def generate_water_timelapse(region=None, start_year=1985, end_year=2021):
     """
     Annual monsoon-season water extent animation using JRC Monthly Water History.
 
     Each frame is the August water mask for that year (peak monsoon inundation).
+    JRC Monthly Water History covers 1984-2021.
 
     Returns path to saved GIF or None on failure.
     """
     region = _get_region(region)
+    # JRC Monthly Water History covers 1984-2021
+    start_year = max(start_year, 1984)
+    end_year = min(end_year, 2021)
     out_path = _output_path("water_monsoon", start_year, end_year)
 
     print(f"\n[water timelapse] JRC monsoon water {start_year}-{end_year}")
-
-    # JRC Monthly Water available from 1984
-    start_year = max(start_year, 1984)
 
     try:
         jrc_monthly = ee.ImageCollection(cfg.JRC_MONTHLY)
@@ -229,10 +230,11 @@ def generate_water_timelapse(region=None, start_year=1985, end_year=2024):
 
         col = ee.ImageCollection(images)
 
+        # JRC MonthlyHistory values: 0 = no data, 1 = not water (land), 2 = water
         vis_params = {
             "min": 0,
             "max": 2,
-            "palette": ["ffffff", "4169e1", "000080"],
+            "palette": ["f0f0f0", "ffffff", "000080"],
             "region": region,
             "dimensions": 512,
             "framesPerSecond": 3,
@@ -372,7 +374,7 @@ def run_timelapse(region=None):
         region=region, start_year=2000, end_year=2024
     )
     results["water"] = generate_water_timelapse(
-        region=region, start_year=1985, end_year=2024
+        region=region, start_year=1985, end_year=2021
     )
     results["nightlights"] = generate_nightlights_timelapse(
         region=region, start_year=1992, end_year=2024

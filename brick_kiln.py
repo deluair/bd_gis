@@ -14,9 +14,11 @@ import config as cfg
 
 def _get_dry_season_lst(year, region):
     """
-    Load MODIS LST day composite for the dry/active kiln season (Oct-May).
+    Load QA-masked MODIS LST day composite for the dry/active kiln season (Oct-May).
     Returns scaled image in Celsius.
     """
+    from climate import _mask_lst_quality
+
     col = cfg.MODIS_LST
     # Oct of previous year through May of given year
     start = f"{year - 1}-10-01"
@@ -25,6 +27,7 @@ def _get_dry_season_lst(year, region):
         ee.ImageCollection(col["collection"])
         .filterDate(start, end)
         .filterBounds(region)
+        .map(_mask_lst_quality)
         .select(col["day_band"])
         .mean()
         .multiply(col["scale_factor"])

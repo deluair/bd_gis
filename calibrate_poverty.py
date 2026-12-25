@@ -158,6 +158,7 @@ def calibrate():
             print("spatial disaggregation.")
 
     # Write calibration results
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
     path = os.path.join(OUTPUT_DIR, "calibration_results.csv")
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=[

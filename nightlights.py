@@ -109,9 +109,10 @@ def compute_light_time_series(start_year, end_year, region, step=1, scale=1000):
 
 def compute_light_change(year1, year2, region):
     """Compute absolute and relative change in nighttime lights."""
-    if year1 <= 2013 < year2:
+    if (year1 <= 2013) != (year2 <= 2013):
         raise ValueError(
-            f"Cross-sensor comparison {year1} (DMSP) vs {year2} (VIIRS) not supported. "
+            f"Cross-sensor comparison {year1} ({_sensor_for_year(year1)}) vs "
+            f"{year2} ({_sensor_for_year(year2)}) not supported. "
             "Use within-sensor comparisons or apply intercalibration first."
         )
     lights1 = get_nightlights(year1, region)

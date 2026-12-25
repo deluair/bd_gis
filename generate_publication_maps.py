@@ -17,23 +17,30 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ee
 
 import config as cfg
-
-ee.Initialize(project=cfg.GEE_PROJECT)
-
+from climate import _mask_lst_quality
 from data_acquisition import get_study_area
 
 OUT = os.path.join(cfg.OUTPUT_DIR, "publication_maps")
-os.makedirs(OUT, exist_ok=True)
-
-REGION = get_study_area()
+REGION = None
 DIMS = 2048
 BD_BOUNDS = cfg.NATIONAL_BOUNDS
 EXTENT = [BD_BOUNDS["west"], BD_BOUNDS["east"], BD_BOUNDS["south"], BD_BOUNDS["north"]]
 
 
+def _init_runtime():
+    """Initialize Earth Engine, study area, and output directory lazily."""
+    global OUT, REGION
+    OUT = os.path.join(cfg.OUTPUT_DIR, "publication_maps")
+    os.makedirs(OUT, exist_ok=True)
+    if REGION is None:
+        ee.Initialize(project=cfg.GEE_PROJECT)
+        REGION = get_study_area()
+    return REGION
+
+
 def fetch_thumb(ee_image, vis_params, region=None, dims=DIMS):
     if region is None:
-        region = REGION
+        region = REGION if REGION is not None else _init_runtime()
     params = {**vis_params, "region": region, "dimensions": dims, "format": "png"}
     url = ee_image.getThumbURL(params)
     print("  Fetching thumbnail...")
@@ -43,6 +50,7 @@ def fetch_thumb(ee_image, vis_params, region=None, dims=DIMS):
 
 
 def save_fig(fig, name):
+    os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name)
     fig.savefig(path, dpi=200, bbox_inches="tight", facecolor="#0a0f1e", edgecolor="none")
     plt.close(fig)
@@ -100,7 +108,7 @@ def map_ndvi():
     })
 
     fig, ax = plt.subplots(figsize=(10, 8), facecolor="#0a0f1e")
-    im = ax.imshow(arr, extent=EXTENT, aspect="auto")
+    ax.imshow(arr, extent=EXTENT, aspect="auto")
     dark_style(ax, "Vegetation Health (NDVI) 2024")
     # Colorbar
     sm = plt.cm.ScalarMappable(cmap=plt.cm.RdYlGn, norm=plt.Normalize(0, 0.8))
@@ -115,9 +123,11 @@ def map_ndvi():
 
 def map_no2():
     print("\n[3] NO2 air quality 2024...")
-    s5p = ee.ImageCollection("COPERNICUS/S5P/OFFL/L3_NO2")
-    no2 = (s5p.filterDate("2023-01-01", "2023-12-31")
-           .select("tropospheric_NO2_column_number_density")
+    no2_cfg = cfg.SENTINEL5P["NO2"]
+    s5p = ee.ImageCollection(no2_cfg["collection"])
+    no2 = (s5p.filterDate("2024-01-01", "2024-12-31")
+           .map(lambda img: img.updateMask(img.select("qa_value").gte(0.75)))
+           .select(no2_cfg["band"])
            .mean().clip(REGION))
 
     arr = fetch_thumb(no2, {
@@ -202,8 +212,8 @@ def map_urban_growth():
 # ── 6. Flood extent (monsoon vs dry) ─────────────────────────────────────────
 
 def map_flood_extent():
-    print("\n[6] Flood extent: dry vs monsoon 2023...")
-    jrc = ee.Image("JRC/GSW1_4/GlobalSurfaceWater")
+    print("\n[6] Surface water occurrence (JRC 1984-2021)...")
+    jrc = ee.Image(cfg.JRC_WATER)
     occurrence = jrc.select("occurrence").clip(REGION)
 
     arr = fetch_thumb(occurrence, {
@@ -253,10 +263,12 @@ def map_forest_loss():
 
 def map_lst():
     print("\n[8] Land surface temperature 2024...")
-    modis_lst = ee.ImageCollection("MODIS/061/MOD11A2")
+    modis_lst = ee.ImageCollection(cfg.MODIS_LST["collection"])
     lst = (modis_lst.filterDate("2024-03-01", "2024-05-31")
-           .select("LST_Day_1km").median()
-           .multiply(0.02).subtract(273.15).clip(REGION))
+           .map(_mask_lst_quality)
+           .select(cfg.MODIS_LST["day_band"]).median()
+           .multiply(cfg.MODIS_LST["scale_factor"])
+           .add(cfg.MODIS_LST["kelvin_offset"]).clip(REGION))
 
     arr = fetch_thumb(lst, {
         "min": 25, "max": 45,
@@ -277,7 +289,7 @@ def map_lst():
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    import sys
+    _init_runtime()
     maps = {
         "nightlights": map_nightlights_change,
         "ndvi": map_ndvi,

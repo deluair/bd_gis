@@ -628,6 +628,7 @@ def run_haors():
     try:
         comparisons = compare_all_haors()
         comp_csv = []
+        comp_resolved = {}
         for name, comp in comparisons.items():
             p1 = _resolve_ee(comp["period1_avg_km2"])
             p2 = _resolve_ee(comp["period2_avg_km2"])
@@ -640,14 +641,11 @@ def run_haors():
                 "change_km2": chg,
                 "change_pct": pct,
             })
-        export_csv(comp_csv, "haor_period_comparison.csv", "haors")
-
-        comp_resolved = {}
-        for name, comp in comparisons.items():
             comp_resolved[name] = {
-                "period1_avg_km2": _resolve_ee(comp["period1_avg_km2"]),
-                "period2_avg_km2": _resolve_ee(comp["period2_avg_km2"]),
+                "period1_avg_km2": p1,
+                "period2_avg_km2": p2,
             }
+        export_csv(comp_csv, "haor_period_comparison.csv", "haors")
         plot_period_comparison(
             comp_resolved,
             os.path.join(cfg.OUTPUT_DIR, "haors", "haor_period_comparison.png"),
@@ -1212,31 +1210,38 @@ def run_crops():
 
     results = run_crop_detection_analysis(region)
 
-    # Export aman rice area time series
+    # Export aman and boro rice area time series
     for season_key, filename in [("aman_timeseries", "aman_rice_timeseries.csv"),
                                   ("boro_timeseries", "boro_rice_timeseries.csv")]:
         if results.get(season_key):
             ts_resolved = []
             for entry in results[season_key]:
                 ts_resolved.append({
-                    "year": _resolve_ee(entry.get("year", entry.get("year"))),
+                    "year": _resolve_ee(entry.get("year")),
                     "rice_area_km2": _resolve_ee(entry.get("rice_area_km2")),
                 })
             if ts_resolved:
                 export_csv(ts_resolved, filename, "crops")
 
-    # Export crop type area stats (key: crop_stats_2023)
+    # Export crop type area stats (crop_detection returns a list of {class, area_km2})
     if results.get("crop_stats_2023"):
         stats = results["crop_stats_2023"]
-        if isinstance(stats, dict):
-            crop_resolved = []
+        crop_resolved = []
+        if isinstance(stats, list):
+            for entry in stats:
+                if isinstance(entry, dict):
+                    crop_resolved.append({
+                        "crop_type": entry.get("class", entry.get("crop_type", "")),
+                        "area_km2": _resolve_ee(entry.get("area_km2")),
+                    })
+        elif isinstance(stats, dict):
             for crop_type, area in stats.items():
                 crop_resolved.append({
                     "crop_type": crop_type,
                     "area_km2": _resolve_ee(area),
                 })
-            if crop_resolved:
-                export_csv(crop_resolved, "crop_area_stats_2023.csv", "crops")
+        if crop_resolved:
+            export_csv(crop_resolved, "crop_area_stats_2023.csv", "crops")
 
     # Export NDVI profile
     if results.get("ndvi_profile_2023"):
@@ -1251,51 +1256,56 @@ def run_crops():
             if profile_resolved:
                 export_csv(profile_resolved, "ndvi_crop_profile_2023.csv", "crops")
 
-    # Export yield proxies
+    # Export yield proxies (crop_detection returns mean/max_integrated_ndvi)
     if results.get("yield_proxies"):
         yield_resolved = []
         for entry in results["yield_proxies"]:
             if isinstance(entry, dict):
+                mean_val = entry.get("mean_integrated_ndvi", entry.get("mean_ndvi"))
+                max_val = entry.get("max_integrated_ndvi", entry.get("max_ndvi"))
                 yield_resolved.append({
                     "year": _resolve_ee(entry.get("year")),
                     "season": entry.get("season", ""),
-                    "mean_ndvi": _resolve_ee(entry.get("mean_ndvi")),
-                    "max_ndvi": _resolve_ee(entry.get("max_ndvi")),
+                    "mean_integrated_ndvi": _resolve_ee(mean_val),
+                    "max_integrated_ndvi": _resolve_ee(max_val),
                 })
         if yield_resolved:
             export_csv(yield_resolved, "yield_proxies.csv", "crops")
 
-    # Export rice paddy mask
-    if results.get("rice_paddy_mask"):
+    # Export rice paddy mask and crop type map (nested under crop_types_2023)
+    crop_types = results.get("crop_types_2023") or {}
+    rice_mask = results.get("rice_paddy_mask") or crop_types.get("rice")
+    if rice_mask is not None:
         try:
             export_to_drive(
-                results["rice_paddy_mask"].toFloat(),
+                rice_mask.toFloat(),
                 "rice_paddy_mask_2023", region=region,
             )
         except Exception as e:
             print(f"  Export rice paddy mask skipped: {e}")
 
-    # Export crop type map
-    if results.get("crop_type_map"):
+    crop_type_map = results.get("crop_type_map") or crop_types.get("crop_type")
+    if crop_type_map is not None:
         try:
             export_to_drive(
-                results["crop_type_map"].toFloat(),
+                crop_type_map.toFloat(),
                 "crop_type_map_2023", region=region,
             )
         except Exception as e:
             print(f"  Export crop type map skipped: {e}")
 
     # Export cropping intensity
-    if results.get("cropping_intensity"):
+    cropping_intensity = results.get("cropping_intensity_2023") or results.get("cropping_intensity")
+    if cropping_intensity is not None:
         try:
             export_to_drive(
-                results["cropping_intensity"].toFloat(),
+                cropping_intensity.toFloat(),
                 "cropping_intensity_2023", region=region,
             )
         except Exception as e:
             print(f"  Export cropping intensity skipped: {e}")
 
-    # Export yield proxy stats
+    # Export yield proxy stats (single-year fallback)
     if results.get("yield_proxy"):
         yield_resolved = {
             "year": 2023,
@@ -1305,10 +1315,11 @@ def run_crops():
         export_csv([yield_resolved], "yield_proxy_2023.csv", "crops")
 
     # Export crop stress
-    if results.get("crop_stress"):
+    crop_stress = results.get("crop_stress_2023") or results.get("crop_stress")
+    if crop_stress is not None:
         try:
             export_to_drive(
-                results["crop_stress"].toFloat(),
+                crop_stress.toFloat(),
                 "crop_stress_2023", region=region,
             )
         except Exception as e:
@@ -2512,7 +2523,6 @@ def main():
     elif args.full:
         run_full()
     elif args.rivers:
-        init_gee()
         run_rivers()
     elif args.sar:
         run_sar()

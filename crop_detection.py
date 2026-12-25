@@ -373,16 +373,16 @@ def compute_cropping_intensity(year, region, scale=250):
                 .multiply(cfg.MODIS_NDVI["scale_factor"])
             )
             high_ndvi_months = high_ndvi_months.add(ndvi.gt(0.4).unmask(0))
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  Cropping intensity {year}-{month:02d} skipped: {e}")
 
     # Mask to cropland before computing cropping intensity
     try:
         from land_cover import get_esa_worldcover
         cropland_mask = get_esa_worldcover(min(year, 2021), region).eq(40)
         high_ndvi_months = high_ndvi_months.updateMask(cropland_mask)
-    except Exception:
-        pass  # fallback: no cropland mask
+    except Exception as e:
+        print(f"  WARNING: cropland mask unavailable for cropping intensity ({e})")
 
     # Approximate crop cycles: 3-4 months = single crop, 6-8 = double, 9+ = triple
     intensity = (

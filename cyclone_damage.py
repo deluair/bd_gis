@@ -23,13 +23,10 @@ NDVI_MILD     = 0.05   # NDVI drop >= 0.05  => mild damage
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _date_range(date_str, offset_days):
-    """Return (start, end) ISO strings for a window centered offset_days before/after date_str."""
+    """Return (start, end) ISO strings for a 30-day window centered offset_days from date_str."""
     d = datetime.date.fromisoformat(date_str)
     half = datetime.timedelta(days=15)
-    if offset_days < 0:
-        center = d + datetime.timedelta(days=offset_days)
-    else:
-        center = d + datetime.timedelta(days=offset_days)
+    center = d + datetime.timedelta(days=offset_days)
     return (center - half).isoformat(), (center + half).isoformat()
 
 
@@ -80,13 +77,11 @@ def get_pre_post_composites(cyclone_name, region=None):
     if region is None:
         region = impact_zone
 
-    # 30-day window ending 5 days before landfall (pre)
-    pre_start, pre_end = _date_range(landfall, -33), _date_range(landfall, -3)[1]
-    pre_start = _date_range(landfall, -33)[0]
+    # 30-day window ending 5 days before landfall (landfall - 35d to landfall - 5d)
+    pre_start, pre_end = _date_range(landfall, -20)
 
-    # 30-day window starting 5 days after landfall (post)
-    post_start = _date_range(landfall, 5)[0]
-    post_end   = _date_range(landfall, 35)[1]
+    # 30-day window starting 5 days after landfall (landfall + 5d to landfall + 35d)
+    post_start, post_end = _date_range(landfall, 20)
 
     pre  = _get_composite(pre_start,  pre_end,  impact_zone)
     post = _get_composite(post_start, post_end, impact_zone)
@@ -206,7 +201,8 @@ def compute_damage_area(cyclone_name, region=None, scale=30):
     total_mask    = ndvi_diff.gte(NDVI_MILD)
 
     def _area(mask, band=None):
-        m = mask.rename("area") if band is None else mask.rename(band)
+        band_name = band or "area"
+        m = mask.rename(band_name)
         a = m.multiply(ee.Image.pixelArea()).reduceRegion(
             reducer=ee.Reducer.sum(),
             geometry=impact_zone,
@@ -214,7 +210,7 @@ def compute_damage_area(cyclone_name, region=None, scale=30):
             maxPixels=cfg.MAX_PIXELS,
             bestEffort=True,
         )
-        return ee.Number(a.get("area")).divide(1e6)
+        return ee.Number(a.get(band_name)).divide(1e6)
 
     return {
         "cyclone":           cyclone_name,

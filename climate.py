@@ -111,8 +111,8 @@ def compute_rainfall_anomaly(year, region, ref_start=1985, ref_end=2015):
     for y in lt_years:
         try:
             lt_images.append(get_chirps_annual(y, region))
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  CHIRPS reference year {y} skipped: {e}")
 
     if not lt_images:
         raise ValueError("No reference data available")
@@ -283,8 +283,8 @@ def compute_drought_severity(year, region, scale=None, ref_start=1985, ref_end=2
     for y in lt_years:
         try:
             lt_precip_images.append(get_chirps_annual(y, region))
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  CHIRPS drought baseline year {y} skipped: {e}")
 
     if lt_precip_images:
         lt_precip_col = ee.ImageCollection(lt_precip_images)
@@ -306,8 +306,8 @@ def compute_drought_severity(year, region, scale=None, ref_start=1985, ref_end=2
         for y in range(lst_ref_start, ref_end + 1):
             try:
                 lt_lst_images.append(get_lst_annual(y, region, "day"))
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"  MODIS LST drought baseline year {y} skipped: {e}")
 
         if lt_lst_images:
             lt_lst_col = ee.ImageCollection(lt_lst_images)

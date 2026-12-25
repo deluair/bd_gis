@@ -158,9 +158,9 @@ def _get_surface_water_thickness(year, region):
         .filterDate(f"{year}-01-01", f"{year}-12-31")
         .filterBounds(region)
     )
-    # Fraction of months with surface water = water frequency proxy
+    # JRC MonthlyHistory: 0 = no data, 1 = not water, 2 = water
     def to_water(img):
-        return img.select("water").gte(1).rename("water_frac")
+        return img.select("water").eq(2).rename("water_frac")
 
     freq = jrc_monthly.map(to_water).mean().clip(region)
     # Assumed 50 cm mean depth for open water cells
@@ -194,8 +194,8 @@ def compute_groundwater_anomaly(region, scale=25000):
     for y in range(ref_start, ref_end + 1):
         try:
             sm_ref_images.append(_get_gldas_soil_moisture(y, region))
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  GLDAS soil moisture ref year {y} skipped: {e}")
 
     sm_ref_mean = (
         ee.ImageCollection(sm_ref_images).mean() if sm_ref_images
