@@ -66,8 +66,10 @@ def pearson_ci_95(r, n):
     At n = 7 (Bangladesh GAUL divisions), even r = 0.50 spans [-0.40, +0.91],
     demonstrating why division-level validation cannot separate tiers reliably.
     """
-    if not math.isfinite(r) or not (-1.0 <= r <= 1.0):
-        raise ValueError(f"r must be finite in [-1, 1], got {r}")
+    if isinstance(r, bool) or not isinstance(r, (int, float)) or not math.isfinite(r) or not (-1.0 <= r <= 1.0):
+        raise ValueError(f"r must be finite in [-1, 1], got {r!r}")
+    if isinstance(n, bool) or not isinstance(n, int):
+        raise ValueError(f"n must be an integer, got {n!r}")
     if n < 4:
         raise InsufficientData(f"Fisher-z CI requires n >= 4, got {n}")
     if abs(r) >= 1.0:
@@ -118,12 +120,23 @@ def continuous_stats(pairs):
     }
 
 
-def cohens_kappa(pred_labels, ref_labels):
-    """Cohen's kappa chance-adjusted categorical agreement statistic."""
+def _check_labels(pred_labels, ref_labels):
+    """Validate label sequences for categorical agreement metrics."""
     if len(pred_labels) != len(ref_labels):
         raise ValueError("label lists must be the same length")
     if len(pred_labels) < 3:
         raise InsufficientData(f"need at least 3 samples, got {len(pred_labels)}")
+    for seq_name, seq in (("pred_labels", pred_labels), ("ref_labels", ref_labels)):
+        for lab in seq:
+            if lab is None:
+                raise ValueError(f"None label in {seq_name}")
+            if isinstance(lab, float) and not math.isfinite(lab):
+                raise ValueError(f"non-finite label {lab!r} in {seq_name}")
+
+
+def cohens_kappa(pred_labels, ref_labels):
+    """Cohen's kappa chance-adjusted categorical agreement statistic."""
+    _check_labels(pred_labels, ref_labels)
     n = len(pred_labels)
     labels = sorted(set(ref_labels) | set(pred_labels))
     po = sum(1 for p, r in zip(pred_labels, ref_labels) if p == r) / n
@@ -139,10 +152,7 @@ def cohens_kappa(pred_labels, ref_labels):
 
 def categorical_stats(pred_labels, ref_labels):
     """Overall accuracy and per-class user/producer accuracy."""
-    if len(pred_labels) != len(ref_labels):
-        raise ValueError("label lists must be the same length")
-    if len(pred_labels) < 3:
-        raise InsufficientData(f"need at least 3 samples, got {len(pred_labels)}")
+    _check_labels(pred_labels, ref_labels)
     n = len(pred_labels)
     correct = sum(1 for p, r in zip(pred_labels, ref_labels) if p == r)
     labels = sorted(set(ref_labels) | set(pred_labels))

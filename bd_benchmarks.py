@@ -4,8 +4,10 @@ Verified primary-source Bangladesh ground-truth benchmarks (checked 2026-12-25).
 Pure-Python reference tables with zero Earth Engine dependencies, providing
 official subnational and national anchors for validating satellite outputs across
 agriculture (BBS/USDA), demographics (ECS/WDI), air quality (DoE), energy/climate
-(BPDB/WDI), health (WHO GHO), coastal/humanitarian geography (UNHCR/OCHA FTS),
-major infrastructure (CPA/BBA), and hydro-meteorology (FFWC/BMD).
+(BPDB/WDI/MoF/GCF/BCCT), health (WHO GHO), social protection (MoF SSN),
+coastal/humanitarian geography (UNHCR/OCHA FTS), major infrastructure & zones
+(CPA/MPA/PPA/BBA/BEPZA/DMTCL/RHD/BR), hydro-meteorology (FFWC/BMD), and the
+verified companion Apple M5 Max native accelerator receipt (`bd-gis-silicon`).
 
 Verification rule: every figure below is directly retrieved from its listed
 primary official agency URL on 2026-12-25. Series unavailable or gated on primary
@@ -253,6 +255,187 @@ INFRASTRUCTURE_AND_COASTAL_ANCHORS = {
         "nov_normal_rainfall_mm": 27,
         "url": "https://server6.bmd.gov.bd/file/2026/12/25/pdf/214365.pdf",
     },
+    "bepza_fy25_26": {
+        "reference_period": "FY 2025-26 (BEPZA Annual Report 2025-26, pub. 2026-11-26)",
+        "zones_in_ar": 9,
+        "operational_units": 451,
+        "under_implementation_units": 115,
+        "total_units": 566,
+        "total_area_km2": 13.95,
+        "fy26_exports_usd_millions": 8_405.91,
+        "fy26_exports_yoy_pct": 2.22,
+        "share_of_national_exports_pct": 17.51,
+        "fy26_actual_investment_usd_millions": 286.46,
+        "fy26_net_fdi_usd_millions": 283.12,
+        "share_of_national_net_fdi_pct": 19.17,
+        "cumulative_exports_usd_millions": 127_416.18,
+        "cumulative_investment_usd_millions": 7_367.20,
+        "total_employment": 558_691,
+        "fy26_exports_by_zone_usd_millions": {
+            "Chittagong EPZ": 2_461.51,
+            "Dhaka EPZ": 1_760.55,
+            "Karnaphuli EPZ": 1_230.45,
+            "Adamjee EPZ": 1_179.17,
+            "Cumilla EPZ": 844.54,
+            "Uttara EPZ": 339.34,
+            "Ishwardi EPZ": 289.33,
+            "Mongla EPZ": 260.25,
+            "BEPZA EZ": 40.78,
+        },
+        "url": "https://bepza.gov.bd/public/storage/upload/annual_report/261126035421-5331Annual%20Report%202025-26.pdf",
+    },
+    "bba_fy25_26_facilities": {
+        "reference_period": "FY 2025-26 (BBA Annual Report FY2025-26, pub. 2026-09-30)",
+        "four_facility_toll_crore_bdt": 1_809.43,
+        "bba_total_income_crore_bdt": 1_888.56,
+        "bba_total_expenditure_crore_bdt": 2_267.19,
+        "bba_net_deficit_crore_bdt": -378.63,
+        "by_facility_fy26_toll_crore_bdt": {
+            "Padma Multipurpose Bridge": 907.31,
+            "Jamuna Bridge": 833.71,
+            "Karnaphuli Tunnel": 44.36,
+            "Mukterpur Bridge": 24.05,
+        },
+        "karnaphuli_tunnel": {
+            "length_km": 3.32,
+            "construction_cost_crore_bdt": 10_255.28,
+            "cumulative_toll_to_2026_06_30_crore_bdt": 109.86,
+            "cumulative_vehicles_to_2026_06_30": 3_787_731,
+            "fy26_vehicles": 1_430_174,
+            "capital_cost_recovery_pct": 1.07,
+        },
+        "jamuna_bridge": {
+            "length_km": 4.8,
+            "construction_cost_crore_bdt": 3_745.60,
+            "cumulative_toll_to_2026_06_30_crore_bdt": 10_143.00,
+            "cumulative_toll_to_2026_08_crore_bdt": 10_286.77,
+            "cumulative_vehicles_to_2026_06_30": 117_505_815,
+        },
+        "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bba/2026/8/5a95b873-6e51-4c75-b82b-dfd0df31c350.pdf",
+    },
+    "transport_networks_2025_2026": {
+        "dmtcl_mrt_2026_11_30": {
+            "mrt6_length_km": 21.26,
+            "mrt6_stations": 17,
+            "mrt6_uttara_motijheel_progress_pct": 99.69,
+            "mrt6_motijheel_kamalapur_civil_pct": 85.11,
+            "mrt6_cp07_em_ext_pct": 67.02,
+            "planned_6line_network_km": 128.741,
+            "planned_6line_stations": 104,
+            "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-dmtcl/2026/11/8701e23d-94c0-4f04-b1b2-1129c96bee1e.pdf",
+        },
+        "rhd_roads_2025": {
+            "total_km": 22_736.58,
+            "national_highway_km": 4_409.30,
+            "regional_highway_km": 5_100.59,
+            "zila_road_km": 13_226.69,
+            "fy24_25_tolls_crore_bdt": 1_217.44,
+            "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bbs/2026/7/49661c30-24aa-4c70-b22f-c5600836eacc.pdf",
+        },
+        "bangladesh_railway_fy23_24": {
+            "total_route_km": 3_356,
+            "broad_gauge_km": 1_041,
+            "meter_gauge_km": 1_586,
+            "dual_gauge_km": 729,
+            "stations": 542,
+            "fy24_25_operating_ratio_pct": 285.38,
+            "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bbs/2026/7/49661c30-24aa-4c70-b22f-c5600836eacc.pdf",
+        },
+        "mongla_port_fy25_26": {
+            "cargo_mt": 12_251_272,
+            "container_teus": 29_714,
+            "foreign_vessels": 815,
+            "total_vessels": 987,
+            "audited_revenue_crore_bdt": 407.06,
+            "audited_net_profit_crore_bdt": 72.57,
+            "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-mpa/2026/11/a711b0eb-ab2a-464a-af9f-0469a808b4f3.pdf",
+        },
+        "payra_port_fy25_26": {
+            "cargo_mt": 5_513_342,
+            "foreign_vessels": 29,
+            "domestic_vessels": 2_933,
+            "total_vessels": 2_962,
+            "url": "https://ppa.gov.bd/pages/static-pages/6922de60933eb65569e1a3b3",
+        },
+    },
+}
+
+# ── 6. Climate Adaptation Finance & Social Safety Net Anchors (FY 2026-27) ───
+CLIMATE_AND_SOCIAL_FINANCE_FY27 = {
+    "checked_on": BENCHMARKS_CHECKED_ON,
+    "mof_climate_budget_fy27": {
+        "reference_period": "FY 2026-27 Budget (25 Ministries, MoF Finance Division)",
+        "total_crore_bdt": 51_746.16,
+        "yoy_vs_fy26_orig_pct": 25.57,
+        "share_of_national_budget_pct": 5.52,
+        "share_of_gdp_pct": 0.76,
+        "operating_crore_bdt": 14_613.72,
+        "development_crore_bdt": 37_132.44,
+        "adaptation_total_crore_bdt": 38_905.95,
+        "adaptation_share_pct": 75.19,
+        "bccsap_pillars_crore_bdt": {
+            "food_security_social_protection_health": 21_869.01,
+            "infrastructure": 12_660.19,
+            "mitigation_low_carbon": 9_924.92,
+            "comprehensive_disaster_management": 4_376.75,
+            "capacity_building_institutional": 1_542.22,
+            "research_knowledge_management": 1_373.03,
+        },
+        "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-mof/2026/5/ac6146fa-82a5-4c46-9036-52503d62b9d7.pdf",
+    },
+    "gcf_bangladesh_2026_12_25": {
+        "total_projects": 10,
+        "gcf_financing_usd_millions": 488.0,
+        "readiness_usd_millions": 6.1,
+        "single_country_projects": 7,
+        "single_country_gcf_usd_millions": 418.30,
+        "single_country_cofinancing_usd_millions": 169.46,
+        "single_country_total_usd_millions": 587.76,
+        "url": "https://www.greenclimate.fund/countries/bangladesh",
+    },
+    "bcctf_cumulative": {
+        "fy10_25_signed_crore_bdt": 4_051.72,
+        "fy26_cumulative_crore_bdt": 4_151.72,
+        "fy27_budget_cumulative_crore_bdt": 4_251.72,
+        "completed_and_ongoing_projects": 987,
+        "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bcct/2026/4/42f4fad4-3a60-4221-9e3b-e8a70468b2a7.pdf",
+    },
+    "mof_ssn_budget_fy27": {
+        "reference_period": "FY 2026-27 Budget (90 programmes across 25 ministries)",
+        "total_incl_pensions_crore_bdt": 144_338.15,
+        "civil_service_pensions_crore_bdt": 35_379.40,
+        "excl_pensions_crore_bdt": 108_958.75,
+        "share_of_national_budget_pct": 15.39,
+        "share_of_gdp_pct": 2.11,
+        "excl_pensions_gdp_pct": 1.60,
+        "family_card_fy27_crore_bdt": 14_500.00,
+        "family_card_fy27_beneficiaries_lakh": 41.00,
+        "farmer_card_fy27_crore_bdt": 1_400.00,
+        "farmer_card_fy27_beneficiaries_lakh": 42.50,
+        "url": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-mof/2026/5/4d4de077-26a7-4f8f-aad1-7b3f48043897.pdf",
+    },
+}
+
+# ── 7. Companion Apple M5 Max Native Accelerator Receipt ─────────────────────
+# Verified against the complete N=70 Apple M5 Max Silicon Census.
+COMPANION_SILICON_RECEIPT = {
+    "checked_on": BENCHMARKS_CHECKED_ON,
+    "companion_repo": "deluair/bd-gis-silicon",
+    "companion_commit": "499b8aa",
+    "companion_url": "https://github.com/deluair/bd-gis-silicon",
+    "c_neon_ratio": 0.986,
+    "c11_speedup_range": (1.19, 3.97),
+    "census_repo": "deluair/silicon-playbook",
+    "census_commit": "367c9fd",
+    "census_url": "https://github.com/deluair/silicon-playbook",
+    "census_suite_n": 66,
+    "census_suite_median": 0.999,
+    "census_suite_iqr": (0.976, 1.026),
+    "census_fleet_n": 70,
+    "census_fleet_median": 0.999,
+    "census_fleet_iqr": (0.979, 1.026),
+    "eor_movi_stalls_removed": 579,
+    "ffast_math_count": 0,
 }
 
 
@@ -274,4 +457,24 @@ def load_doe_aqi_stations():
     return {
         k: float(v)
         for k, v in DOE_AQI_BENCHMARKS["daily_pdf_2026_12_17"]["stations_aqi_pm25"].items()
+    }
+
+
+def load_bepza_zone_exports_fy26():
+    """Return {zone_name: fy25_26_exports_usd_millions} from BEPZA Annual Report 2025-26."""
+    return {
+        k: float(v)
+        for k, v in INFRASTRUCTURE_AND_COASTAL_ANCHORS["bepza_fy25_26"][
+            "fy26_exports_by_zone_usd_millions"
+        ].items()
+    }
+
+
+def load_bba_fy26_facility_tolls():
+    """Return {facility_name: fy25_26_toll_crore_bdt} from BBA Annual Report FY2025-26."""
+    return {
+        k: float(v)
+        for k, v in INFRASTRUCTURE_AND_COASTAL_ANCHORS["bba_fy25_26_facilities"][
+            "by_facility_fy26_toll_crore_bdt"
+        ].items()
     }

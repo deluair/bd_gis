@@ -204,7 +204,7 @@ def compute_district_flood_stats(water_mask, districts_fc):
         return feature.set({
             "water_area_km2": area_km2,
             "total_area_km2": total_area,
-            "water_pct": area_km2.divide(total_area).multiply(100),
+            "water_pct": area_km2.divide(total_area.max(1e-9)).multiply(100),
         })
 
     return districts_fc.map(_compute_per_district)

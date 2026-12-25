@@ -85,20 +85,25 @@ def get_decadal_water_mask(year, river_roi, window=2):
 
 def extract_centerline(water_mask, river_roi, iterations=5):
     """Extract approximate centerline via iterative erosion."""
-    # Iteratively erode until the water mask reduces to a thin line
+    if iterations < 0:
+        raise ValueError(f"iterations must be non-negative, got {iterations}")
+    # Iteratively erode until the water mask reduces to a thin line.
+    # Evaluate inside river_roi (NOT water_mask.geometry(), which is unbounded
+    # after .unmask(0) in get_decadal_water_mask).
     eroded = water_mask
     for _ in range(iterations):
         next_eroded = eroded.focal_min(kernel=ee.Kernel.circle(1))
-        # Stop if erosion would eliminate all pixels
+        # Stop if erosion would eliminate all pixels within the river corridor
         eroded = ee.Image(ee.Algorithms.If(
             next_eroded.reduceRegion(
                 reducer=ee.Reducer.sum(),
-                geometry=water_mask.geometry(),
+                geometry=river_roi,
                 scale=300,
-                bestEffort=True
+                maxPixels=cfg.MAX_PIXELS,
+                bestEffort=True,
             ).values().get(0),
             next_eroded,
-            eroded
+            eroded,
         ))
     # Centerline = boundary of the maximally eroded water body
     centerline = eroded.subtract(eroded.focal_min(1)).gt(0)

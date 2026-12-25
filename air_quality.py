@@ -44,7 +44,14 @@ def get_pollutant(pollutant, start_date, end_date, region):
     """
     # S5P OFFL products reliable from mid-2018 onward
     start_dt = datetime.strptime(start_date, "%Y-%m-%d") if isinstance(start_date, str) else start_date
-    if start_dt.year < 2018 or (start_dt.year == 2018 and start_dt.month < 5):
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d") if isinstance(end_date, str) else end_date
+    s5p_min_dt = datetime(2018, 5, 1)
+    if end_dt <= s5p_min_dt:
+        raise ValueError(
+            f"Sentinel-5P data is unavailable before 2018-05-01 "
+            f"(requested {start_date} to {end_date})."
+        )
+    if start_dt < s5p_min_dt:
         print("  WARNING: S5P data before May 2018 is incomplete, clamping start date")
         start_date = "2018-05-01"
 
@@ -184,7 +191,15 @@ def compute_pollution_hotspots(pollutant, start_date, end_date, region,
         maxPixels=cfg.MAX_PIXELS,
         bestEffort=True,
     )
-    thresh_val = ee.Number(threshold.get(f"{band}_p{percentile}"))
+    # Single-output reducer ee.Reducer.percentile([p]) on a 1-band image returns
+    # key `band` (no `_p{p}` suffix); check both keys server-side for safety.
+    suffixed_key = f"{band}_p{percentile}"
+    raw_thresh = ee.Algorithms.If(
+        threshold.contains(suffixed_key),
+        threshold.get(suffixed_key),
+        threshold.get(band),
+    )
+    thresh_val = ee.Number(ee.Algorithms.If(raw_thresh, raw_thresh, 0))
     hotspots = image.select(band).gte(thresh_val).rename("hotspot")
 
     return {

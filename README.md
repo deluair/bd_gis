@@ -175,7 +175,7 @@ These parse household survey and census microdata and do not call Earth Engine. 
 
 | File | Source |
 |------|--------|
-| `bd_benchmarks.py` | Verified Dec 25, 2026 primary-source Bangladesh benchmarks (BBS FY25-26 crops, ECS voters, DoE AQI, BPDB, WDI, WHO GHO, UNHCR, CPA, BBA, FFWC, BMD) |
+| `bd_benchmarks.py` | Verified Dec 25, 2026 primary-source Bangladesh benchmarks (BBS FY25-26 crops, ECS voters, DoE AQI, BPDB, WDI, WHO GHO, UNHCR, CPA/MPA/PPA, BBA, BEPZA, DMTCL, RHD/BR, MoF Climate/SSN, FFWC, BMD) + `bd-gis-silicon` M5 Max receipt |
 | `hies_ground_truth.py` | HIES 2022 division poverty headcount (BBS Final Report, Dec 2023; confirmed newest official HIES vintage on `2026-12-25`) |
 | `hies_food_nutrition.py` | HIES 2022 food consumption, calories, expenditure |
 | `dhs_health.py`, `dhs_wealth.py` | DHS child health (valid measured-z denominators), women's health, and household wealth index (`.DAT`/`.DCT`) |
@@ -197,7 +197,10 @@ Every external national and subnational anchor in [bd_benchmarks.py](bd_benchmar
 | Energy & Climate (`energy.py`) | Power Capacity, Access & Carbon Intensity | **29,088 MW** on-grid (**33,042 MW** total; peak `17,201 MW`); **99.5%** access (`2024`); **0.7155** t CO2/cap (`2024`); **1.51%** renewable electricity (`2021` WDI baseline) | Nov 2026 (`2026-12-20`) / WDI `2026-12-16` | [BPDB Key Stats](https://bpdb.gov.bd/pages/static-pages/6922db6e933eb65569e0a1bc) / [WDI GHG](https://api.worldbank.org/v2/country/BGD/indicator/EN.GHG.CO2.PC.CE.AR5?date=2010:2026&format=json) |
 | Health (`health_risk.py`, `dhs_health.py`) | WHO GHO Core Health Indicators | OOP **80.49%** of CHE (`2024`), U5MR **30.5** (`2024`), Stunting **25.1%** JME (`2024`; `23.6%` 2022 BDHS), Life Exp **72.7 yrs** (`2023`), Doctors+Nurses **13.86/10k** (`2023`) | Updated `2026-08` to `2026-12-15` | [WHO GHO GHED API](https://ghoapi.azureedge.net/api/GHED_OOPSCHE_SHA2011?$filter=SpatialDim%20eq%20%27BGD%27) |
 | Coastal / Estuarine (`coastal.py`, `char_accretion.py`) | UNHCR Rohingya Camps & Bhasan Char | **1,209,811** individuals (`252,145` HH): Cox's Bazar **1,176,865** (`97.28%`), Bhasan Char **32,946** (`2.72%`); 2026 JRP **76.03%** funded (`$540.2M/$710.5M`) | `2026-11-30` (`2026-12-17`) / FTS `12-25` | [UNHCR BGD Portal](https://data.unhcr.org/en/country/bgd) / [OCHA FTS Plan 1524](https://fts.unocha.org/plans/1524/summary) |
-| Infrastructure (`infrastructure.py`, `transportation.py`) | Chittagong Port & Padma Bridge Throughput | CPA FY25-26 **3,531,118 TEUs** / **138.07M MT** (`4,336` vessels); Padma Bridge cumulative **Tk 3,865.15 cr** / **30.34M** vehicles through `2026-12-23` | `2026-07-13` / `2026-12-24` | [CPA Annual Stats](https://cpa.gov.bd/pages/static-pages/6922dc23933eb65569e0e979) / [BBA Annual Reports](https://bba.gov.bd/pages/annual-reports) |
+| Infrastructure (`infrastructure.py`, `transportation.py`) | Maritime Ports (CPA, MPA, PPA) Throughput | CPA FY25-26 **3,531,118 TEUs** / **138.07M MT** (`4,336` vessels); MPA **12.25M MT** / **29,714 TEUs** (`BDT 72.57 cr` net profit); PPA **5.51M MT** (`2,962` vessels) | FY 2025-26 (`2026-07` to `12-07`) | [CPA Annual Stats](https://cpa.gov.bd/pages/static-pages/6922dc23933eb65569e0e979) / [MPA Audited PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-mpa/2026/11/a711b0eb-ab2a-464a-af9f-0469a808b4f3.pdf) |
+| Economic Zones (`infrastructure.py`) | BEPZA Industrial Zones (8 EPZs + BEPZA EZ) | FY25-26 exports **$8,405.91M** (`+2.22%`, **17.51%** national share); **558,691** workers; **451** operational / **566** total units (`13.95 km²`) | FY 2025-26 (`2026-11-26`) | [BEPZA Annual Report 2025-26 PDF](https://bepza.gov.bd/public/storage/upload/annual_report/261126035421-5331Annual%20Report%202025-26.pdf) |
+| Bridges & Transit (`transportation.py`, `infrastructure.py`) | BBA Bridges/Tunnel, DMTCL Metro & RHD Roads | BBA 4-facility FY25-26 toll **BDT 1,809.43 cr** (**-378.63 cr** deficit); Padma cum. **3,865.15 cr** (`30.34M` veh to `12-23`); Karnaphuli Tunnel **109.86 / 10,255.28 cr** (**1.07%** recovery); MRT-6 **99.69%** / **85.11%**; RHD **22,736.58 km** (`2025`) | `2025` / FY25-26 / `2026-11-30` | [BBA AR FY25-26 PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bba/2026/8/5a95b873-6e51-4c75-b82b-dfd0df31c350.pdf) / [DMTCL Nov 2026 PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-dmtcl/2026/11/8701e23d-94c0-4f04-b1b2-1129c96bee1e.pdf) |
+| Climate & Social (`climate.py`, `poverty.py`) | MoF Climate Budget, GCF/BCCTF & SSN | FY27 Climate Budget **BDT 51,746.16 cr** (`+25.57%`, **75.19%** adaptation); GCF **10** projects (**$488M**); BCCTF **4,251.72 cr** (`987` projects); FY27 SSN **144,338.15 cr** (**108,958.75 cr** excl. pensions; Family Card **14,500 cr** / **41.00 lakh** ben.) | FY 2026-27 (`2026-12-25` checked) | [MoF Climate Budget PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-mof/2026/5/ac6146fa-82a5-4c46-9036-52503d62b9d7.pdf) / [MoF SSN Budget PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-mof/2026/5/4d4de077-26a7-4f8f-aad1-7b3f48043897.pdf) |
 | Hydro-Met (`flood_analysis.py`, `climate.py`) | FFWC River Gauges & BMD Synoptic Network | FFWC `2026-12-20`: **17** dry-season gauges (**0** above danger level); BMD `2026-12-25`: **51/51** stations `00 mm` rain (min `10.7°C` Tetulia), Nov rain `59 mm` vs `27 mm` normal | `2026-12-20` / `2026-12-25` | [FFWC fdry.pdf](https://api.ffwc.gov.bd/assets/uploads/fdry.pdf) / [BMD 120h Forecast](https://server6.bmd.gov.bd/file/2026/12/25/pdf/214365.pdf) |
 
 ## Validation
@@ -293,11 +296,15 @@ All generated products land in `outputs/` (gitignored), organised by domain (`ri
 - **Administrative boundaries:** FAO GAUL 2015 level-1 boundaries carry 7 divisions (predating Mymensingh) and do not exactly match official Bangladesh boundaries.
 - **Braided rivers:** The largest braided rivers (Padma, Jamuna, Meghna, Brahmaputra) can return zero erosion because their active channels exceed the analysis corridor buffer width.
 
+## Companion native accelerator
+
+For high-throughput local raster kernels outside Earth Engine, the companion repository [deluair/bd-gis-silicon](https://github.com/deluair/bd-gis-silicon) (`499b8aa`) provides Apple Silicon C11/NEON implementations measured at **`0.986x`** C-NEON / **`1.19x–3.97x`** C11 within the complete **`N=70`** Apple M5 Max Silicon Census ([deluair/silicon-playbook](https://github.com/deluair/silicon-playbook) `@367c9fd`: `N=66` suite median `0.999x` IQR `[0.976x, 1.026x]`, `N=70` full fleet median `0.999x` IQR `[0.979x, 1.026x]`, `579` `eor.16b -> movi.2d #0` stalls removed, `0/70` `-ffast-math`). Metadata is recorded in `bd_benchmarks.COMPANION_SILICON_RECEIPT`.
+
 ## Development & verification
 
 ```bash
 pip install -r requirements-dev.txt
-bash scripts/verify.sh   # ruff lint (incl. F841 + S110/S112) + syntax + 66 offline tests + privacy/link scans
+bash scripts/verify.sh   # ruff lint (incl. F841 + S110/S112) + syntax + 74 offline tests + privacy/link scans
 ```
 
 `scripts/verify.sh` runs completely locally in under 2 seconds with zero Earth Engine credentials (automatically falling back to `uv run` if the active `pytest` lacks `numpy` or `earthengine-api`). On this public repository, `.github/workflows/ci.yml` also runs `ruff`, the offline `pytest` suite on Python 3.11 and 3.12, and a clean-environment import check across root modules.

@@ -12,8 +12,8 @@ python run_pipeline.py --scope sylhet --full        # Scoped to Sylhet
 python run_pipeline.py --nightlights                # Single extended module
 
 pip install -r requirements-dev.txt                 # adds pytest + ruff
-bash scripts/verify.sh                              # lint + syntax + 66 offline tests + privacy/link scans
-pytest -q                                           # 66 tests, no GEE credentials needed
+bash scripts/verify.sh                              # lint + syntax + 74 offline tests + privacy/link scans
+pytest -q                                           # 74 tests, no GEE credentials needed
 ruff check .                                        # config in ruff.toml (incl. F841)
 ```
 
@@ -80,7 +80,7 @@ local_compute.py        # Analysis over downloaded rasters
 local_landcover.py      # LULC classification from downloaded GeoTIFFs
 
 # ── Survey, ground truth & benchmarks (no GEE; raw survey files not in repo) ──
-bd_benchmarks.py        # Verified Dec 25, 2026 primary official benchmarks (BBS/ECS/DoE/BPDB/WDI/WHO/UNHCR/CPA/BBA/FFWC/BMD)
+bd_benchmarks.py        # Verified Dec 25, 2026 primary official benchmarks (BBS/ECS/DoE/BPDB/WDI/WHO/UNHCR/CPA/MPA/PPA/BBA/BEPZA/DMTCL/RHD/MoF/FFWC/BMD) + bd-gis-silicon receipt
 hies_ground_truth.py    # HIES 2022 division poverty headcount (BBS, Dec 2023; confirmed newest vintage 2026-12-25)
 hies_food_nutrition.py  # HIES 2022 food consumption, calories, expenditure
 dhs_health.py           # DHS child health/nutrition indicators by division
@@ -96,7 +96,7 @@ validation/reference.py # Pure-Python ground-truth loaders (HIES, ECS voters, ge
 validation/reference_ee.py # Earth Engine reference loader (JRC monthly division water)
 validation/calibrate.py # Continuous + categorical agreement statistics
 validation/card.py      # Validation card schema, writer, reader
-tests/                  # 66 pytest tests (validation, invariants, config, survey, benchmarks, regressions), no GEE needed
+tests/                  # 74 pytest tests (validation, invariants, config, survey, benchmarks, regressions), no GEE needed
 
 # ── Reports ──
 generate_report_maps.py # Static publication-quality maps (PNG, 200 DPI; lazy GEE init)

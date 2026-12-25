@@ -19,11 +19,20 @@ def validate_indicator(indicator_id, predicted, generated_at, outputs_dir,
         )
     ref = reference.LOADERS[cfg["reference"]]()
     # Predicted keys may use a different naming authority than the reference
-    # (GAUL vs BBS division spellings). Normalise before joining, or every
-    # renamed unit silently drops out of the score.
+    # (GAUL vs BBS division spellings). Normalise before joining, and reject
+    # alias collisions rather than silently overwriting one unit with another.
     aliases = cfg.get("key_aliases")
     if aliases:
-        predicted = {aliases.get(k, k): v for k, v in predicted.items()}
+        normalised = {}
+        for k, v in predicted.items():
+            norm_k = aliases.get(k, k)
+            if norm_k in normalised:
+                raise ValueError(
+                    f"duplicate predicted unit after alias normalization: {norm_k!r} "
+                    f"(from raw key {k!r})"
+                )
+            normalised[norm_k] = v
+        predicted = normalised
     pairs = [(predicted[k], ref[k]) for k in predicted if k in ref]
     caveats = list(cfg.get("static_caveats", [])) + list(extra_caveats or [])
     matched, total = len(pairs), len(predicted)

@@ -50,7 +50,9 @@ def delineate_haor_boundary(haor_name, region=None):
         try:
             composite = get_seasonal_composite(year, "monsoon", "landsat", region)
             water = classify_water(composite, region=region, method="fixed")
-            water_union = water_union.Or(water)
+            # Unmask to 0 before .Or() so cloud-masked pixels in one monsoon year
+            # do not propagate masks across the multi-year union.
+            water_union = water_union.Or(water.unmask(0))
         except Exception as e:
             print(f"  {haor_name} delineation year {year} skipped: {e}")
             skipped += 1

@@ -28,7 +28,8 @@ def compute_gcvi(image):
     """Green Chlorophyll Vegetation Index = (NIR / Green) - 1. Sensitive to chlorophyll.
     Not used internally; available for external modules and ad-hoc analysis."""
     nir = image.select("nir")
-    green = image.select("green")
+    # Guard against zero or negative surface reflectance in Landsat C2 L2 dark pixels
+    green = image.select("green").max(ee.Image.constant(0.001))
     return nir.divide(green).subtract(1).rename("gcvi")
 
 
@@ -177,13 +178,15 @@ def classify_crop_types(year, region):
     boro_rice = detect_rice_paddy(year, "boro", region)
     aus_rice = detect_rice_paddy(year, "aus", region)
 
+    # Unmask each seasonal rice layer to 0 before .Or() so monsoon cloud masks
+    # in one season do not wipe out detections from other seasons or other_crops.
     rice_any = ee.Image.constant(0).rename("rice")
     if aman_rice is not None:
-        rice_any = rice_any.Or(aman_rice)
+        rice_any = rice_any.Or(aman_rice.unmask(0))
     if boro_rice is not None:
-        rice_any = rice_any.Or(boro_rice)
+        rice_any = rice_any.Or(boro_rice.unmask(0))
     if aus_rice is not None:
-        rice_any = rice_any.Or(aus_rice)
+        rice_any = rice_any.Or(aus_rice.unmask(0))
 
     # Other crops = cropland but not rice
     other_crops = cropland.And(rice_any.Not()).rename("other_crops")
@@ -406,6 +409,7 @@ def compute_cropping_intensity(year, region, scale=250):
         .where(high_ndvi_months.gte(3).And(high_ndvi_months.lt(6)), 1)
         .where(high_ndvi_months.gte(6).And(high_ndvi_months.lt(9)), 2)
         .where(high_ndvi_months.gte(9), 3)
+        .updateMask(high_ndvi_months.mask())
     ).clip(region)
 
     return intensity

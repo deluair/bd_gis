@@ -164,7 +164,14 @@ def detect_underserved_areas(region, year=2020, scale=1000):
         maxPixels=cfg.MAX_PIXELS,
         bestEffort=True,
     )
-    thresh_val = ee.Number(threshold.get("underserved_index_p60"))
+    # Single-output ee.Reducer.percentile([60]) on a 1-band image returns key
+    # "underserved_index" (no "_p60" suffix); check both keys server-side.
+    raw_thresh = ee.Algorithms.If(
+        threshold.contains("underserved_index_p60"),
+        threshold.get("underserved_index_p60"),
+        threshold.get("underserved_index"),
+    )
+    thresh_val = ee.Number(ee.Algorithms.If(raw_thresh, raw_thresh, 0))
     underserved_mask = underserved_index.gte(thresh_val).rename("underserved")
 
     # Population at risk: sum WorldPop at its native 100m resolution (reducing

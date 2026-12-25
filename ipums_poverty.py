@@ -15,6 +15,7 @@ MPI = weighted average of deprivation indicators per household, aggregated to di
 """
 import csv
 import gzip
+import math
 import os
 import sys
 from collections import defaultdict
@@ -73,7 +74,8 @@ def parse_int(val, default=0):
 
 def parse_float(val, default=0.0):
     try:
-        return float(val)
+        out = float(val)
+        return out if math.isfinite(out) else default
     except (ValueError, TypeError):
         return default
 

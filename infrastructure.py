@@ -215,7 +215,14 @@ def identify_construction_hotspots(year1, year2, region, scale=100):
         geometry=region, scale=scale,
         maxPixels=cfg.MAX_PIXELS, bestEffort=True,
     )
-    thresh_val = ee.Number(threshold.get("construction_density_p75"))
+    # Single-output ee.Reducer.percentile([75]) on a 1-band image returns key
+    # "construction_density" (no "_p75" suffix); check both keys server-side.
+    raw_thresh = ee.Algorithms.If(
+        threshold.contains("construction_density_p75"),
+        threshold.get("construction_density_p75"),
+        threshold.get("construction_density"),
+    )
+    thresh_val = ee.Number(ee.Algorithms.If(raw_thresh, raw_thresh, 0))
     hotspots = density.gte(thresh_val).rename("construction_hotspot")
 
     return {"density": density, "hotspots": hotspots, "threshold": thresh_val}

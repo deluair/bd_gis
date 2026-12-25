@@ -265,6 +265,7 @@ def classify_slum_risk(slum_index):
         .where(slum_index.gte(0.3).And(slum_index.lt(0.5)), 2)
         .where(slum_index.gte(0.5).And(slum_index.lt(0.7)), 3)
         .where(slum_index.gte(0.7), 4)
+        .updateMask(slum_index.mask())
     )
     return classified.toInt()
 

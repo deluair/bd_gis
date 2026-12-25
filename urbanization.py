@@ -15,6 +15,21 @@ def _snap_to_epoch(year):
     return min(GHSL_EPOCHS, key=lambda x: abs(x - year))
 
 
+def _effective_epoch_span(year1, year2):
+    """Return (epoch1, epoch2, elapsed_years) for GHSL rate calculations.
+
+    Because built1 and built2 are loaded from snapped 5-year GHSL epochs, the
+    rate denominator must match the actual epoch interval (epoch2 - epoch1)
+    rather than the unsnapped (year2 - year1), which otherwise overstates or
+    understates annual growth whenever years snap asymmetrically.
+    """
+    if year1 == year2:
+        raise ValueError(f"year1 and year2 must differ, got {year1}")
+    epoch1 = _snap_to_epoch(year1)
+    epoch2 = _snap_to_epoch(year2)
+    return epoch1, epoch2, epoch2 - epoch1
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Data Loading
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -109,14 +124,11 @@ def compute_builtup_timeseries(region, scale=100):
 
 def compute_urbanization_rate(year1, year2, region, scale=None):
     """Compute annual urbanization rate between two epochs."""
-    if year1 == year2:
-        raise ValueError(f"year1 and year2 must differ, got {year1}")
+    epoch1, epoch2, epoch_span = _effective_epoch_span(year1, year2)
     if scale is None:
         scale = 300 if cfg.SCOPE == "national" else 100
 
     # Check that the two years don't snap to the same GHSL epoch
-    epoch1 = _snap_to_epoch(year1)
-    epoch2 = _snap_to_epoch(year2)
     if epoch1 == epoch2:
         print(f"  WARNING: Both years ({year1}, {year2}) snap to GHSL epoch {epoch1}")
 
@@ -136,11 +148,14 @@ def compute_urbanization_rate(year1, year2, region, scale=None):
 
     band = cfg.GHSL_BUILT["band"]
     total_change = ee.Number(sum2.get(band)).subtract(ee.Number(sum1.get(band)))
-    years = year2 - year1
-    annual_rate = total_change.divide(1e6).divide(years)
+    if epoch_span == 0:
+        annual_rate = ee.Number(0)
+    else:
+        annual_rate = total_change.divide(1e6).divide(epoch_span)
 
     return {
         "period": f"{year1}-{year2}",
+        "epoch_period": f"{epoch1}-{epoch2}",
         "change_image": diff,
         "total_change_km2": total_change.divide(1e6),
         "annual_rate_km2": annual_rate,

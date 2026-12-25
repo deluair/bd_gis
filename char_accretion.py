@@ -56,7 +56,8 @@ def _get_dry_water_mask(year, region, window=2):
     effective_window = window if year >= 1990 else max(window, 5)
     start = f"{year - effective_window}-12-01"
     max_end = datetime.date.today().isoformat()
-    end = min(f"{year + effective_window}-02-28", max_end)
+    # Exclusive end date March 1 covers Feb 28/29 across both standard and leap years
+    end = min(f"{year + effective_window}-03-01", max_end)
     if start < "1984-03-01":
         start = "1984-03-01"
 

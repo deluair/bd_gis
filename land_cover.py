@@ -77,6 +77,29 @@ def get_copernicus_landcover(year, region):
 # Analysis
 # ═══════════════════════════════════════════════════════════════════════════════
 
+# MODIS MCD12Q1 Collection 6.1 LC_Type1 (Annual IGBP classification: 1..17).
+# Class 17 is Water Bodies (class 0 is unused in Collection 6.1 LC_Type1).
+MODIS_IGBP_CLASSES = {
+    1: "Evergreen Needleleaf",
+    2: "Evergreen Broadleaf",
+    3: "Deciduous Needleleaf",
+    4: "Deciduous Broadleaf",
+    5: "Mixed Forest",
+    6: "Closed Shrublands",
+    7: "Open Shrublands",
+    8: "Woody Savannas",
+    9: "Savannas",
+    10: "Grasslands",
+    11: "Permanent Wetlands",
+    12: "Croplands",
+    13: "Urban",
+    14: "Cropland/Natural Mosaic",
+    15: "Snow/Ice",
+    16: "Barren",
+    17: "Water Bodies",
+}
+
+
 def compute_lulc_area_stats(classified_image, region, scale=None, class_values=None,
                             class_names=None):
     """
@@ -86,9 +109,9 @@ def compute_lulc_area_stats(classified_image, region, scale=None, class_values=N
     if scale is None:
         scale = 500
     if class_values is None:
-        class_values = list(range(18))  # MODIS IGBP has 17 classes (0-17)
+        class_values = list(MODIS_IGBP_CLASSES.keys())  # MODIS IGBP classes 1..17
     if class_names is None:
-        class_names = [str(v) for v in class_values]
+        class_names = [MODIS_IGBP_CLASSES.get(v, str(v)) for v in class_values]
 
     results = []
     band_name = classified_image.bandNames().getInfo()[0]
@@ -169,15 +192,9 @@ def compute_dw_class_timeseries(region, start_year=2015, end_year=2024, step=1):
 
 
 def compute_modis_lulc_timeseries(region, start_year=2001, end_year=2023, step=2):
-    """Track MODIS LULC class areas over time."""
-    IGBP_NAMES = [
-        "Water Bodies",
-        "Evergreen Needleleaf", "Evergreen Broadleaf", "Deciduous Needleleaf",
-        "Deciduous Broadleaf", "Mixed Forest", "Closed Shrublands",
-        "Open Shrublands", "Woody Savannas", "Savannas", "Grasslands",
-        "Permanent Wetlands", "Croplands", "Urban", "Cropland/Natural Mosaic",
-        "Snow/Ice", "Barren", "Water",
-    ]
+    """Track MODIS LULC class areas over time (IGBP classes 1..17)."""
+    class_values = list(MODIS_IGBP_CLASSES.keys())
+    class_names = [MODIS_IGBP_CLASSES[v] for v in class_values]
     series = []
     for year in range(start_year, end_year + 1, step):
         try:
@@ -185,8 +202,8 @@ def compute_modis_lulc_timeseries(region, start_year=2001, end_year=2023, step=2
             stats = compute_lulc_area_stats(
                 lc, region,
                 scale=cfg.MODIS_LANDCOVER["scale"],
-                class_values=list(range(0, 18)),
-                class_names=IGBP_NAMES,
+                class_values=class_values,
+                class_names=class_names,
             )
             entry = {"year": year}
             for s in stats:

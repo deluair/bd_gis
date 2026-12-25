@@ -4,6 +4,7 @@ Outputs: age pyramids, dependency ratios, religion, disability, family structure
 """
 import csv
 import gzip
+import math
 import os
 import sys
 from collections import defaultdict
@@ -26,7 +27,8 @@ def parse_int(v, default=0):
 
 def parse_float(v, default=0.0):
     try:
-        return float(v)
+        out = float(v)
+        return out if math.isfinite(out) else default
     except (ValueError, TypeError):
         return default
 

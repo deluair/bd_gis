@@ -476,3 +476,252 @@ def test_init_gee_handles_unset_project_cleanly(monkeypatch):
     monkeypatch.setattr(ee, "Initialize", lambda **kw: seen.append(kw))
     data_acquisition.init_gee()
     assert seen == [{"project": "example-project-123"}]
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 5. Wave 6B Deep Hardening, Geography, Validation & Dec 25 Infrastructure/Climate/Silicon Tests
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def test_geographic_coordinates_match_verified_bangladesh_sites():
+    import config as cfg
+    import health_risk
+
+    b = cfg.NATIONAL_BOUNDS
+    collections = {
+        "DIVISIONS": cfg.DIVISIONS,
+        "NATIONAL_WETLANDS": cfg.NATIONAL_WETLANDS,
+        "GROUNDWATER_HOTSPOTS": cfg.GROUNDWATER_HOTSPOTS,
+        "CYCLONE_LANDFALL_POINTS": cfg.CYCLONE_LANDFALL_POINTS,
+        "URBAN_CENTERS": cfg.URBAN_CENTERS,
+        "ECONOMIC_ZONES": cfg.ECONOMIC_ZONES,
+        "KNOWN_KILN_ZONES": cfg.KNOWN_KILN_ZONES,
+        "KNOWN_SLUM_AREAS": slum_mapping.KNOWN_SLUM_AREAS,
+        "ARSENIC_HOTSPOTS": health_risk.ARSENIC_HOTSPOTS,
+    }
+    for group, mapping in collections.items():
+        for name, rec in mapping.items():
+            lat = rec.get("lat", rec.get("center_lat"))
+            lon = rec.get("lon", rec.get("center_lon"))
+            assert b["south"] <= lat <= b["north"], f"{group}[{name}] lat {lat} out of BD bounds"
+            assert b["west"] <= lon <= b["east"], f"{group}[{name}] lon {lon} out of BD bounds"
+
+    # Regression: Uttara EPZ is in Nilphamari (Rangpur), NOT Uttara Dhaka (23.87, 90.40)
+    uttara = cfg.ECONOMIC_ZONES["Uttara EPZ"]
+    assert 25.7 <= uttara["lat"] <= 26.0 and 88.7 <= uttara["lon"] <= 89.0
+
+    # Regression: Beel Dakatia is in Khulna, NOT Madaripur (23.12, 90.20)
+    dakatia = cfg.NATIONAL_WETLANDS["Beel Dakatia"]
+    assert 22.75 <= dakatia["lat"] <= 23.00 and 89.33 <= dakatia["lon"] <= 89.58
+
+    # Regression: Hail Haor matches identically in SYLHET_HAORS & NATIONAL_WETLANDS
+    assert cfg.SYLHET_HAORS["Hail Haor"]["lat"] == cfg.NATIONAL_WETLANDS["Hail Haor"]["lat"] == pytest.approx(24.42)
+    assert cfg.SYLHET_HAORS["Hail Haor"]["lon"] == cfg.NATIONAL_WETLANDS["Hail Haor"]["lon"] == pytest.approx(91.68)
+
+
+def test_urbanization_effective_epoch_span_and_modis_igbp_classes():
+    import land_cover
+    import urbanization
+
+    # Regression: (2016, 2019) snaps to (2015, 2020), a 5-year GHSL delta (not 3!)
+    assert urbanization._effective_epoch_span(2016, 2019) == (2015, 2020, 5)
+    assert urbanization._effective_epoch_span(2016, 2017) == (2015, 2015, 0)
+    with pytest.raises(ValueError, match="must differ"):
+        urbanization._effective_epoch_span(2020, 2020)
+
+    # Regression: MODIS MCD12Q1 LC_Type1 IGBP classes are strictly 1..17 (no phantom class 0)
+    assert list(land_cover.MODIS_IGBP_CLASSES.keys()) == list(range(1, 18))
+    assert land_cover.MODIS_IGBP_CLASSES[17] == "Water Bodies"
+
+
+def test_validation_hardening_booleans_alias_collisions_and_csv_guards(tmp_path):
+    from validation import run as val_run
+
+    # Booleans are ints in Python; must be rejected as numeric scores / sample sizes
+    with pytest.raises(ValueError, match="finite numeric"):
+        registry.assign_tier("continuous", True)
+    with pytest.raises(ValueError, match="finite"):
+        calibrate.pearson_ci_95(True, 10)
+    with pytest.raises(ValueError, match="integer"):
+        calibrate.pearson_ci_95(0.5, True)
+
+    # Categorical metrics reject None and NaN labels
+    with pytest.raises(ValueError, match="None"):
+        calibrate.categorical_stats(["a", None, "b"], ["a", "b", "b"])
+    with pytest.raises(ValueError, match="non-finite"):
+        calibrate.cohens_kappa([1.0, float("nan"), 2.0], [1.0, 2.0, 2.0])
+
+    # CSV reference loader guards: missing column, duplicate unit, NaN value
+    dup_csv = tmp_path / "dup.csv"
+    dup_csv.write_text("division,value\nDhaka,1.0\nDhaka,2.0\n")
+    with pytest.raises(ValueError, match="duplicate"):
+        reference.load_csv_reference(str(dup_csv), "division", "value")
+
+    nan_csv = tmp_path / "nan.csv"
+    nan_csv.write_text("division,value\nDhaka,nan\n")
+    with pytest.raises(ValueError, match="non-finite"):
+        reference.load_csv_reference(str(nan_csv), "division", "value")
+
+    with pytest.raises(KeyError, match="missing required columns"):
+        reference.load_csv_reference(str(dup_csv), "division", "wrong_col")
+
+    # Alias collision guard: supplying both GAUL "Barisal" and BBS "Barishal" must raise
+    with pytest.raises(ValueError, match="duplicate predicted unit"):
+        val_run.validate_indicator(
+            "gis_poverty_index",
+            {"Barisal": 0.4, "Barishal": 0.5, "Dhaka": 0.2, "Sylhet": 0.3},
+            "2026-12-25T00:00:00Z",
+            str(tmp_path),
+        )
+
+
+def test_domain_date_and_parameter_guards_wave6b():
+    import air_quality
+    import aquaculture
+    import coastal
+
+    # Pre-May-2018 end_date must raise instead of clamping start > end
+    with pytest.raises(ValueError, match="2018-05-01"):
+        air_quality.get_pollutant("NO2", "2017-01-01", "2017-12-31", region=None)
+
+    # Negative iterations rejected in river centerline extraction
+    with pytest.raises(ValueError, match="non-negative"):
+        river_analysis.extract_centerline(None, None, iterations=-1)
+
+    # Inverted or pre-2000 Hansen mangrove change queries rejected
+    with pytest.raises(ValueError, match=">="):
+        coastal.detect_mangrove_change(2020, 2010, region=None)
+    with pytest.raises(ValueError, match="2000"):
+        coastal.detect_mangrove_change(1995, 2020, region=None)
+    with pytest.raises(ValueError, match="2000"):
+        aquaculture.detect_mangrove_to_aquaculture(region=None, current_year=1998)
+
+
+def test_tiling_and_ipums_non_finite_and_non_numeric_resilience():
+    import tiling
+
+    # Non-finite and non-numeric entries must not poison tile aggregations
+    assert tiling.merge_area_tiles({
+        "Dhaka": 12.5,
+        "Sylhet": float("nan"),
+        "Khulna": float("inf"),
+        "BadBool": True,
+        "Barisal": 7.5,
+    }) == pytest.approx(20.0)
+
+    merged_ts = tiling.merge_time_series_tiles({
+        "Dhaka": [{"year": 2020, "area_km2": 10.0, "label": "wet"}],
+        "Sylhet": [{"year": 2020, "area_km2": float("nan"), "label": "wet"}],
+        "Khulna": [{"year": 2020, "area_km2": 5.5, "label": "wet"}],
+    })
+    assert merged_ts == [{"year": 2020, "area_km2": pytest.approx(15.5)}]
+
+    # IPUMS parse_float rejects NaN/Inf by returning default
+    assert ipums_poverty.parse_float("nan", 1.0) == 1.0
+    assert ipums_poverty.parse_float("inf", 1.0) == 1.0
+    assert ipums_demographics.parse_float("-inf", 1.0) == 1.0
+    assert ipums_demographics.parse_float("2.5", 1.0) == pytest.approx(2.5)
+
+
+def test_single_percentile_reducer_key_fallback_and_centerline_roi():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    for fname, key_expr, unsuffixed in (
+        ("air_quality.py", "suffixed_key", "threshold.get(band)"),
+        ("infrastructure.py", '"construction_density_p75"', 'threshold.get("construction_density")'),
+        ("transportation.py", '"underserved_index_p60"', 'threshold.get("underserved_index")'),
+    ):
+        src = (root / fname).read_text(encoding="utf-8")
+        assert f"threshold.contains({key_expr})" in src, f"{fname} missing single-percentile contains guard"
+        assert unsuffixed in src, f"{fname} missing unsuffixed band fallback"
+
+    river_src = (root / "river_analysis.py").read_text(encoding="utf-8")
+    assert "geometry=river_roi" in river_src
+    assert "geometry=water_mask.geometry()" not in river_src
+
+
+def test_bd_benchmarks_infra_zones_and_transport_conservation():
+    anchors = bd_benchmarks.INFRASTRUCTURE_AND_COASTAL_ANCHORS
+
+    # 1. BEPZA FY 2025-26 exact unit additivity & zone export conservation
+    bepza = anchors["bepza_fy25_26"]
+    assert bepza["operational_units"] + bepza["under_implementation_units"] == bepza["total_units"] == 566
+    assert bepza["total_employment"] == 558_691
+    zone_exports = bd_benchmarks.load_bepza_zone_exports_fy26()
+    assert len(zone_exports) == 9
+    assert sum(zone_exports.values()) == pytest.approx(bepza["fy26_exports_usd_millions"], abs=0.02)
+
+    # 2. BBA FY 2025-26 4-facility toll additivity, P&L deficit & Karnaphuli cost recovery
+    bba = anchors["bba_fy25_26_facilities"]
+    tolls = bd_benchmarks.load_bba_fy26_facility_tolls()
+    assert len(tolls) == 4
+    assert sum(tolls.values()) == pytest.approx(bba["four_facility_toll_crore_bdt"], abs=1e-6)
+    assert (bba["bba_total_income_crore_bdt"] - bba["bba_total_expenditure_crore_bdt"]) == pytest.approx(
+        bba["bba_net_deficit_crore_bdt"], abs=1e-6
+    )
+    kt = bba["karnaphuli_tunnel"]
+    assert kt["cumulative_toll_to_2026_06_30_crore_bdt"] / kt["construction_cost_crore_bdt"] * 100 == pytest.approx(
+        kt["capital_cost_recovery_pct"], abs=0.01
+    )
+
+    # 3. RHD, Bangladesh Railway, Payra Port & DMTCL MRT-6 network conservation
+    net = anchors["transport_networks_2025_2026"]
+    rhd = net["rhd_roads_2025"]
+    assert (rhd["national_highway_km"] + rhd["regional_highway_km"] + rhd["zila_road_km"]) == pytest.approx(
+        rhd["total_km"], abs=1e-6
+    )
+    br = net["bangladesh_railway_fy23_24"]
+    assert br["broad_gauge_km"] + br["meter_gauge_km"] + br["dual_gauge_km"] == br["total_route_km"] == 3_356
+    ppa = net["payra_port_fy25_26"]
+    assert ppa["foreign_vessels"] + ppa["domestic_vessels"] == ppa["total_vessels"] == 2_962
+    assert net["dmtcl_mrt_2026_11_30"]["mrt6_uttara_motijheel_progress_pct"] == pytest.approx(99.69)
+    assert net["dmtcl_mrt_2026_11_30"]["mrt6_motijheel_kamalapur_civil_pct"] == pytest.approx(85.11)
+
+
+def test_bd_benchmarks_climate_ssn_fy27_and_silicon_census_receipt():
+    fin = bd_benchmarks.CLIMATE_AND_SOCIAL_FINANCE_FY27
+    assert fin["checked_on"] == "2026-12-25"
+
+    # 1. MoF Climate Budget FY 2026-27 split & adaptation pillars
+    clim = fin["mof_climate_budget_fy27"]
+    assert (clim["operating_crore_bdt"] + clim["development_crore_bdt"]) == pytest.approx(
+        clim["total_crore_bdt"], abs=1e-6
+    )
+    pillars = clim["bccsap_pillars_crore_bdt"]
+    assert sum(pillars.values()) == pytest.approx(clim["total_crore_bdt"], abs=0.05)
+    adapt = (
+        pillars["food_security_social_protection_health"]
+        + pillars["infrastructure"]
+        + pillars["comprehensive_disaster_management"]
+    )
+    assert adapt == pytest.approx(clim["adaptation_total_crore_bdt"], abs=1e-6)
+    assert adapt / clim["total_crore_bdt"] * 100 == pytest.approx(clim["adaptation_share_pct"], abs=0.01)
+
+    # 2. GCF & BCCTF conservation
+    gcf = fin["gcf_bangladesh_2026_12_25"]
+    assert (gcf["single_country_gcf_usd_millions"] + gcf["single_country_cofinancing_usd_millions"]) == pytest.approx(
+        gcf["single_country_total_usd_millions"], abs=1e-6
+    )
+    bcctf = fin["bcctf_cumulative"]
+    assert bcctf["fy10_25_signed_crore_bdt"] + 100.0 == pytest.approx(bcctf["fy26_cumulative_crore_bdt"])
+    assert bcctf["fy26_cumulative_crore_bdt"] + 100.0 == pytest.approx(bcctf["fy27_budget_cumulative_crore_bdt"])
+
+    # 3. MoF SSN FY 2026-27 pension decomposition & Family Card flagship
+    ssn = fin["mof_ssn_budget_fy27"]
+    assert (ssn["civil_service_pensions_crore_bdt"] + ssn["excl_pensions_crore_bdt"]) == pytest.approx(
+        ssn["total_incl_pensions_crore_bdt"], abs=1e-6
+    )
+    assert ssn["family_card_fy27_crore_bdt"] == pytest.approx(14_500.0)
+    assert ssn["family_card_fy27_beneficiaries_lakh"] == pytest.approx(41.0)
+
+    # 4. Companion Apple M5 Max Silicon Census receipt
+    sil = bd_benchmarks.COMPANION_SILICON_RECEIPT
+    assert sil["companion_repo"] == "deluair/bd-gis-silicon"
+    assert sil["companion_commit"] == "499b8aa"
+    assert sil["c_neon_ratio"] == pytest.approx(0.986)
+    assert sil["c11_speedup_range"] == (1.19, 3.97)
+    assert sil["census_suite_n"] == 66
+    assert sil["census_fleet_n"] == 70
+    assert sil["census_fleet_median"] == pytest.approx(0.999)
+    assert sil["eor_movi_stalls_removed"] == 579
+    assert sil["ffast_math_count"] == 0

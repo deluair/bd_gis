@@ -3,6 +3,8 @@ Division-based tiling for national-scale GEE processing.
 Splits heavy computations across Bangladesh's 8 administrative divisions
 to avoid GEE timeouts and memory limits.
 """
+import math
+
 import ee
 
 from data_acquisition import get_division_boundaries_all
@@ -63,7 +65,7 @@ def merge_area_tiles(tile_results):
                 except Exception as e:
                     print(f"  WARNING: tile {name} area resolution failed: {e}")
                     continue
-            if area is not None:
+            if area is not None and not isinstance(area, bool) and isinstance(area, (int, float)) and math.isfinite(area):
                 total += area
     return total
 
@@ -90,7 +92,8 @@ def merge_time_series_tiles(tile_results):
                             val = val.getInfo()
                         except Exception:
                             val = 0.0
-                    year_totals[year][key] += val
+                    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
+                        year_totals[year][key] += val
 
     result = []
     for year in sorted(year_totals.keys()):

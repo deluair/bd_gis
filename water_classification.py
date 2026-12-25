@@ -70,12 +70,13 @@ def otsu_threshold(image, band_name, region, scale=30):
     counts = ee.Array(hist.get("histogram"))
     means = ee.Array(hist.get("bucketMeans"))
 
-    total = counts.reduce(ee.Reducer.sum(), [0]).get([0])
-    sum_all = counts.multiply(means).reduce(ee.Reducer.sum(), [0]).get([0])
-    mean_all = ee.Number(sum_all).divide(total)
+    total = ee.Number(counts.reduce(ee.Reducer.sum(), [0]).get([0]))
+    sum_all = ee.Number(counts.multiply(means).reduce(ee.Reducer.sum(), [0]).get([0]))
+    # Guard against empty/all-masked histogram (total == 0)
+    mean_all = ee.Number(ee.Algorithms.If(total.gt(0), sum_all.divide(total), 0))
 
-    size = means.length().get([0])
-    indices = ee.List.sequence(0, ee.Number(size).subtract(1))
+    size = ee.Number(means.length().get([0]))
+    indices = ee.List.sequence(0, size.subtract(1).max(0))
 
     def _compute_variance(index):
         index = ee.Number(index).int()

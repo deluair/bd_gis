@@ -1,5 +1,6 @@
 """Ground-truth reference loaders. Each returns {spatial_unit_name: value}."""
 import csv as _csv
+import math as _math
 
 from bd_benchmarks import load_ecs_division_voters
 from hies_ground_truth import HIES_HCR_BY_DIVISION
@@ -16,11 +17,25 @@ def load_hies_division_hcr(year=2022, line="upl"):
 
 
 def load_csv_reference(path, unit_col, value_col):
-    """Generic CSV -> {unit: value}."""
+    """Generic CSV -> {unit: value}. Rejects missing columns, duplicate units, and NaN/Inf."""
     out = {}
     with open(path) as f:
-        for row in _csv.DictReader(f):
-            out[row[unit_col]] = float(row[value_col])
+        reader = _csv.DictReader(f)
+        if not reader.fieldnames or unit_col not in reader.fieldnames or value_col not in reader.fieldnames:
+            raise KeyError(
+                f"CSV {path} missing required columns ({unit_col!r}, {value_col!r}); "
+                f"found {reader.fieldnames}"
+            )
+        for row in reader:
+            unit = (row[unit_col] or "").strip()
+            if not unit:
+                raise ValueError(f"empty spatial unit in column {unit_col!r} of {path}")
+            if unit in out:
+                raise ValueError(f"duplicate spatial unit {unit!r} in {path}")
+            val = float(row[value_col])
+            if not _math.isfinite(val):
+                raise ValueError(f"non-finite value {val!r} for unit {unit!r} in {path}")
+            out[unit] = val
     return out
 
 

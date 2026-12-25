@@ -219,6 +219,10 @@ def detect_mangrove_to_aquaculture(region, baseline_year=1990, current_year=2020
 
     Returns dict with conversion mask and area.
     """
+    if current_year < 2000:
+        raise ValueError(
+            f"Hansen treecover2000 baseline requires current_year >= 2000, got {current_year}"
+        )
     # Hansen treecover2000: areas forested as of 2000
     treecover = ee.Image(cfg.GLOBAL_FOREST_CHANGE["image"]).select(
         cfg.GLOBAL_FOREST_CHANGE["bands"]["treecover2000"]

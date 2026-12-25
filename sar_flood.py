@@ -132,7 +132,7 @@ def compute_district_sar_stats(water_mask, districts_fc):
         return feature.set({
             "sar_water_area_km2": area_km2,
             "total_area_km2": total,
-            "sar_water_pct": area_km2.divide(total).multiply(100),
+            "sar_water_pct": area_km2.divide(total.max(1e-9)).multiply(100),
         })
 
     return districts_fc.map(_per)

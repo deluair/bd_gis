@@ -61,7 +61,7 @@ DISTRICTS = SYLHET_DISTRICTS if SCOPE == "sylhet" else None
 SYLHET_HAORS = {
     "Tanguar Haor":   {"lat": 25.10, "lon": 91.07, "radius": 10000},
     "Hakaluki Haor":  {"lat": 24.62, "lon": 92.05, "radius": 12000},
-    "Hail Haor":      {"lat": 24.45, "lon": 91.80, "radius": 8000},
+    "Hail Haor":      {"lat": 24.42, "lon": 91.68, "radius": 8000},
     "Shanir Haor":    {"lat": 24.95, "lon": 91.35, "radius": 6000},
     "Dekar Haor":     {"lat": 25.05, "lon": 90.95, "radius": 7000},
 }
@@ -70,15 +70,14 @@ NATIONAL_WETLANDS = {
     # ── Sylhet division haors (type: haor) ──
     "Tanguar Haor":       {"lat": 25.10, "lon": 91.07, "radius": 10000, "type": "haor"},
     "Hakaluki Haor":      {"lat": 24.62, "lon": 92.05, "radius": 12000, "type": "haor"},
-    "Hail Haor":          {"lat": 24.45, "lon": 91.80, "radius": 8000, "type": "haor"},
+    "Hail Haor":          {"lat": 24.42, "lon": 91.68, "radius": 8000, "type": "haor"},
     "Shanir Haor":        {"lat": 24.95, "lon": 91.35, "radius": 6000, "type": "haor"},
     "Dekar Haor":         {"lat": 25.05, "lon": 90.95, "radius": 7000, "type": "haor"},
     # ── Rajshahi / northwest (type: beel) ──
     "Chalan Beel":        {"lat": 24.35, "lon": 89.15, "radius": 15000, "type": "beel"},
     "Barind Tract Beels": {"lat": 24.80, "lon": 88.65, "radius": 10000, "type": "beel"},
     # ── Dhaka / central (type: floodplain) ──
-    "Arial Beel":         {"lat": 23.45, "lon": 90.25, "radius": 10000, "type": "beel"},
-    "Beel Dakatia":       {"lat": 23.12, "lon": 90.20, "radius": 8000, "type": "beel"},
+    "Arial Beel":         {"lat": 23.55, "lon": 90.23, "radius": 10000, "type": "beel"},
     "Meghna Floodplain":  {"lat": 23.60, "lon": 90.65, "radius": 12000, "type": "floodplain"},
     "Padma Char":         {"lat": 23.80, "lon": 89.70, "radius": 10000, "type": "floodplain"},
     # ── Mymensingh (type: haor) ──
@@ -86,7 +85,8 @@ NATIONAL_WETLANDS = {
     # ── Rangpur / north (type: floodplain) ──
     "Teesta Floodplain":  {"lat": 25.80, "lon": 89.60, "radius": 12000, "type": "floodplain"},
     "Bangali River Wetlands": {"lat": 25.45, "lon": 89.10, "radius": 8000, "type": "floodplain"},
-    # ── Khulna / southwest (type: coastal) ──
+    # ── Khulna / southwest (beel + coastal mangrove) ──
+    "Beel Dakatia":       {"lat": 22.91, "lon": 89.45, "radius": 8000, "type": "beel"},
     # NOTE: Sundarbans are mangrove/estuarine systems, NOT haors. The haor analysis
     # (seasonal filling/drying cycle) does not apply to tidal mangrove forests.
     # These should be analyzed with coastal.py instead.
@@ -580,12 +580,12 @@ AQUACULTURE_ZONES = {
 # ── Industrial / Economic Zones ─────────────────────────────────────────────
 ECONOMIC_ZONES = {
     "Dhaka EPZ":       {"lat": 23.95, "lon": 90.27, "radius": 5000},
-    "Chittagong EPZ":  {"lat": 22.33, "lon": 91.78, "radius": 5000},
+    "Chittagong EPZ":  {"lat": 22.29, "lon": 91.78, "radius": 5000},
     "Mongla EPZ":      {"lat": 22.49, "lon": 89.60, "radius": 5000},
-    "Adamjee EPZ":     {"lat": 23.62, "lon": 90.50, "radius": 5000},
+    "Adamjee EPZ":     {"lat": 23.68, "lon": 90.52, "radius": 5000},
     "Ishwardi EPZ":    {"lat": 24.13, "lon": 89.07, "radius": 5000},
-    "Uttara EPZ":      {"lat": 23.87, "lon": 90.40, "radius": 5000},
-    "Mirsarai EZ":     {"lat": 22.76, "lon": 91.56, "radius": 8000},
+    "Uttara EPZ":      {"lat": 25.86, "lon": 88.86, "radius": 5000},  # Shongalshi, Nilphamari (Rangpur)
+    "Mirsarai EZ":     {"lat": 22.73, "lon": 91.47, "radius": 8000},  # National Special Economic Zone
 }
 
 # ── Char / Land Accretion Zones ─────────────────────────────────────────────

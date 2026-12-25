@@ -49,9 +49,7 @@ def _get_composite(start, end, region, sensor="auto"):
 
 def _compute_ndvi(composite):
     """Compute NDVI from a harmonized composite (bands: nir, red)."""
-    nir = composite.select("nir")
-    red = composite.select("red")
-    return nir.subtract(red).divide(nir.add(red)).rename("ndvi")
+    return composite.normalizedDifference(["nir", "red"]).rename("ndvi")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

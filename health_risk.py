@@ -112,7 +112,8 @@ def compute_mosquito_habitat(year, region):
     try:
         dw = get_dynamic_world(f"{year}-07-01", f"{year}-09-30", region)
         flooded_veg = dw.eq(3)  # flooded_vegetation class
-        habitat = standing_water.Or(flooded_veg).rename("surface_water_extent")
+        # Unmask before .Or() so monsoon Landsat clouds do not mask out DW flooded_veg
+        habitat = standing_water.unmask(0).Or(flooded_veg.unmask(0)).clip(region).rename("surface_water_extent")
     except Exception:
         habitat = standing_water
 

@@ -15,7 +15,7 @@ def assign_tier(comparison, score):
     """A (validated), B (calibrated), C (weak/uncalibrated)."""
     if comparison not in TIER_THRESHOLDS:
         raise ValueError(f"unknown comparison: {comparison}")
-    if not isinstance(score, (int, float)) or not math.isfinite(score):
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
         raise ValueError(f"score must be finite numeric, got {score!r}")
     t = TIER_THRESHOLDS[comparison]
     if score >= t["A"]:

@@ -196,6 +196,10 @@ def compute_mangrove_health(year, region, scale=1000):
 
 def detect_mangrove_change(year1, year2, region, scale=30):
     """Detect mangrove gain/loss using Hansen lossyear filtered to year1-year2."""
+    if year2 < year1:
+        raise ValueError(f"year2 ({year2}) must be >= year1 ({year1})")
+    if year1 < 2000:
+        raise ValueError(f"Hansen forest loss starts after 2000, got year1={year1}")
     from vegetation import get_forest_cover_2000, get_forest_loss_year
 
     # Use Hansen forest data in Sundarbans region

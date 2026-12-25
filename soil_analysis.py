@@ -149,8 +149,10 @@ def detect_salinity_proxy(year, region, scale=30):
     except Exception:
         return None
 
-    blue = composite.select("blue")
-    red = composite.select("red")
+    # Clamp Landsat C2 L2 surface reflectance >= 0 before sqrt() so negative
+    # dark-water/shadow reflectance cannot produce NaN.
+    blue = composite.select("blue").max(0)
+    red = composite.select("red").max(0)
     # Salinity Index (bare-soil proxy only)
     si = blue.multiply(red).sqrt().rename("salinity_proxy")
 
@@ -224,7 +226,10 @@ def compute_ag_suitability(region, climate_year=2023, scale=250):
         precip = get_chirps_annual(climate_year, region)
         # Inverted-U: optimal 1500-2000mm, penalties for both too-low and too-high
         precip_low = precip.unitScale(800, 1500).clamp(0, 1)  # penalty below 1500
-        precip_high = precip.unitScale(3000, 2000).clamp(0, 1)  # penalty above 2000 (inverted)
+        # Keep unitScale bounds ascending (low < high) and invert explicitly
+        precip_high = ee.Image.constant(1).subtract(
+            precip.unitScale(2000, 3000).clamp(0, 1)
+        )
         rain_score = precip_low.min(precip_high).rename("rain_score")
     except Exception:
         rain_score = ee.Image.constant(0.7).rename("rain_score").clip(region)
