@@ -42,7 +42,7 @@ def get_dmsp_annual(year, region):
     """Get DMSP-OLS stable lights composite for a given year."""
     col = (
         ee.ImageCollection(cfg.DMSP_OLS["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
     )
     return col.select(cfg.DMSP_OLS["band"]).median().clip(region)
@@ -52,7 +52,7 @@ def get_viirs_annual(year, region):
     """Get VIIRS DNB annual average radiance for a given year."""
     col = (
         ee.ImageCollection(cfg.VIIRS_DNB["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
     )
     return col.select(cfg.VIIRS_DNB["band"]).mean().clip(region)
@@ -97,6 +97,10 @@ def compute_light_stats(year, region, scale=1000):
 
 def compute_light_time_series(start_year, end_year, region, step=1, scale=1000):
     """Build a time series of light intensity statistics."""
+    if isinstance(step, bool) or not isinstance(step, int) or step <= 0:
+        raise ValueError(f"step must be a positive integer, got {step!r}")
+    if start_year > end_year:
+        raise ValueError(f"start_year ({start_year}) must be <= end_year ({end_year})")
     series = []
     for year in range(start_year, end_year + 1, step):
         try:
@@ -145,9 +149,10 @@ def classify_electrification(year, region, threshold=None):
         maxPixels=cfg.MAX_PIXELS,
         bestEffort=True,
     )
+    raw_area = lit_area.get("electrified")
     return {
         "mask": lit,
-        "lit_area_km2": ee.Number(lit_area.get("electrified")).divide(1e6),
+        "lit_area_km2": ee.Number(ee.Algorithms.If(raw_area, raw_area, 0)).divide(1e6),
         "year": year,
         "sensor": _sensor_for_year(year),
     }
@@ -162,7 +167,7 @@ def compute_light_per_capita(year, region, scale=1000):
     pop_year = min(max(year, 2000), 2020)
     pop = (
         ee.ImageCollection(cfg.WORLDPOP["collection"])
-        .filterDate(f"{pop_year}-01-01", f"{pop_year}-12-31")
+        .filterDate(f"{pop_year}-01-01", f"{pop_year + 1}-01-01")
         .filterBounds(region)
         .select(cfg.WORLDPOP["band"])
         .median()

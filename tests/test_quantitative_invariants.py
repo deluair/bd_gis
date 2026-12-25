@@ -725,3 +725,196 @@ def test_bd_benchmarks_climate_ssn_fy27_and_silicon_census_receipt():
     assert sil["census_fleet_median"] == pytest.approx(0.999)
     assert sil["eor_movi_stalls_removed"] == 579
     assert sil["ffast_math_count"] == 0
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 6. Wave 20A Hardening (Landsat Windows, DCT/Zip-Slip, Hansen Pairing, Part 15)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def test_landsat_collection_sensor_date_window_guards(monkeypatch):
+    import data_acquisition
+
+    # Inverted or equal date ranges must fail fast
+    with pytest.raises(ValueError, match="must precede"):
+        data_acquisition.get_landsat_collection("2021-10-01", "2021-09-30", region="R")
+    with pytest.raises(ValueError, match="must precede"):
+        data_acquisition.get_landsat_collection("2021-07-01", "2021-07-01", region="R")
+
+    class _FakeCol:
+        def __init__(self, calls):
+            self.calls = list(calls)
+
+        def merge(self, other):
+            return _FakeCol(self.calls + other.calls)
+
+    recorded = []
+
+    def _fake_get(sensor_key, s_start, s_end, region):
+        assert s_start < s_end, f"{sensor_key} got inverted window {s_start}..{s_end}"
+        recorded.append((sensor_key, s_start, s_end))
+        return _FakeCol([(sensor_key, s_start, s_end)])
+
+    monkeypatch.setattr(data_acquisition, "_get_landsat_collection", _fake_get)
+
+    # 2013 dry season (predates L8 2013-04-01 launch): L8 MUST be excluded
+    recorded.clear()
+    data_acquisition.get_landsat_collection("2012-12-01", "2013-02-28", region="R")
+    sensors_2013_dry = [s for s, _, _ in recorded]
+    assert "L5" in sensors_2013_dry and "L7" in sensors_2013_dry
+    assert "L8" not in sensors_2013_dry
+
+    # 2021 monsoon (predates L9 2021-10-01 launch): L9 MUST be excluded
+    recorded.clear()
+    data_acquisition.get_landsat_collection("2021-07-01", "2021-09-30", region="R")
+    sensors_2021_monsoon = [s for s, _, _ in recorded]
+    assert "L8" in sensors_2021_monsoon
+    assert "L9" not in sensors_2021_monsoon
+
+
+def test_dhs_decimal_dct_widths_and_zip_slip_guards(tmp_path):
+    import dhs_wealth
+
+    # Regression: %8.2f must parse as width 8 (not 82!), preserving later offsets
+    dct = tmp_path / "decimal.DCT"
+    dct.write_text(
+        "float v005 %8.2f\nbyte v024 %2f\nfloat hw70 %-6.1f\n"
+    )
+    cols_h = dhs_health.parse_dct(str(dct))
+    cols_w = dhs_wealth.parse_dct(str(dct))
+    for cols in (cols_h, cols_w):
+        assert cols["v005"]["start"] == 0 and cols["v005"]["width"] == 8
+        assert cols["v024"]["start"] == 8 and cols["v024"]["width"] == 2
+        assert cols["hw70"]["start"] == 10 and cols["hw70"]["width"] == 6
+
+    # Zip-slip traversal archives must be rejected across DHS & GHSL extractors
+    evil_zip = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil_zip, "w") as zf:
+        zf.writestr("../../escape.tif", "malicious")
+
+    with pytest.raises(ValueError, match="Unsafe zip member"):
+        dhs_health.extract_from_zip("evil.zip", dhs_dir=str(tmp_path))
+    with pytest.raises(ValueError, match="Unsafe zip member"):
+        dhs_wealth.process_survey("evil.zip", "EVIL", dhs_dir=str(tmp_path))
+    with pytest.raises(ValueError, match="Unsafe zip member"):
+        download_local.unzip_ghsl(evil_zip)
+
+
+def test_local_compute_hansen_loss_dedup_and_tile_pairing(monkeypatch):
+    lc = _import_local_compute_offline(monkeypatch)
+
+    # Deduplication when both *_loss_* and *_lossyear_* match "*loss*"
+    mixed = [
+        "Hansen_GFC-2023-v1.11_loss_30N_080E_bd.tif",
+        "Hansen_GFC-2023-v1.11_loss_30N_090E_bd.tif",
+        "Hansen_GFC-2023-v1.11_lossyear_30N_080E_bd.tif",
+        "Hansen_GFC-2023-v1.11_lossyear_30N_090E_bd.tif",
+    ]
+    selected = lc._select_hansen_loss_paths(mixed)
+    assert len(selected) == 2
+    assert all("lossyear" in p for p in selected)
+
+    # Tile-ID pairing matches regardless of list order and catches missing tiles
+    tc = [
+        "Hansen_GFC-2023-v1.11_treecover2000_30N_080E_bd.tif",
+        "Hansen_GFC-2023-v1.11_treecover2000_30N_090E_bd.tif",
+    ]
+    ly_rev = [
+        "Hansen_GFC-2023-v1.11_lossyear_30N_090E_bd.tif",
+        "Hansen_GFC-2023-v1.11_lossyear_30N_080E_bd.tif",
+    ]
+    paired = lc._pair_hansen_tiles(tc, ly_rev)
+    assert paired == [(tc[0], ly_rev[1]), (tc[1], ly_rev[0])]
+
+    with pytest.raises(ValueError, match="Missing matching Hansen tile"):
+        lc._pair_hansen_tiles(tc, [ly_rev[0]])
+
+
+def test_climate_nightlights_and_boolean_calibration_guards():
+    import climate
+    import nightlights
+
+    for bad_month in (0, 13, -1, True):
+        with pytest.raises(ValueError, match="month"):
+            climate.get_chirps_monthly(2023, bad_month, region=None)
+
+    with pytest.raises(ValueError, match="buffer_urban"):
+        climate.compute_uhi_effect(2023, "Dhaka", buffer_urban=0, buffer_rural=25000)
+    with pytest.raises(ValueError, match="buffer_rural"):
+        climate.compute_uhi_effect(2023, "Dhaka", buffer_urban=5000, buffer_rural=6000)
+    with pytest.raises(ValueError, match="ref_start"):
+        climate.compute_drought_severity(2023, region=None, ref_start=2020, ref_end=2010)
+
+    with pytest.raises(ValueError, match="step"):
+        nightlights.compute_light_time_series(2014, 2020, region=None, step=0)
+    with pytest.raises(ValueError, match="start_year"):
+        nightlights.compute_light_time_series(2022, 2018, region=None, step=1)
+
+    # Boolean values must not silently coerce to 0.0/1.0 in calibration or validation
+    with pytest.raises(ValueError, match="boolean"):
+        calibrate.pearson_r([True, False, True], [1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="finite numeric"):
+        calibrate_poverty.pearson_r([True, False, True], [1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="finite numeric"):
+        calibrate_poverty.ols_fit([1.0, True, 3.0], [1.0, 2.0, 3.0])
+
+
+def test_bd_benchmarks_part15_dengue_demography_climate_risk_and_lpi():
+    assert bd_benchmarks.ATLAS_PROVENANCE == "deluair/bd-open-data@115a61c"
+    nat = bd_benchmarks.NATIONAL_GEOSPATIAL_BENCHMARKS
+
+    # 1. DGHS Dec 23, 2026 Dengue 8-division exact additivity + validation loader
+    dengue = nat["dghs_dengue_2026_12_23"]
+    assert len(dengue["cases_by_division"]) == 8
+    assert sum(dengue["cases_by_division"].values()) == dengue["total_cases"] == 194_786
+    assert sum(dengue["deaths_by_division"].values()) == dengue["total_deaths"] == 565
+    assert (
+        dengue["discharged_cases"] + dengue["currently_admitted"] + dengue["total_deaths"]
+        == dengue["total_cases"]
+    )
+    assert dengue["total_deaths"] / dengue["total_cases"] * 100 == pytest.approx(
+        dengue["cfr_pct"], abs=0.0005
+    )
+    assert "dghs_division_dengue_cases_2026" in reference.LOADERS
+    assert sum(reference.LOADERS["dghs_division_dengue_cases_2026"]().values()) == pytest.approx(194_786.0)
+    assert sum(bd_benchmarks.load_dghs_division_dengue_deaths_2026().values()) == pytest.approx(565.0)
+
+    # 2. Demography & Urbanization WDI 2025 + UN WPP 2024 (2026) exact dependency identity
+    pop = nat["population_wdi_2025"]
+    assert pop["value_persons"] == 175_686_899
+    assert pop["un_wpp_2024_mid2026_persons"] == 177_818_044
+    demo = nat["demography_and_urban_wdi_unwpp"]
+    assert demo["urban_population_share_pct_2025"] == pytest.approx(33.24)
+    assert (
+        demo["un_wpp_2026_child_dependency_pct"] + demo["un_wpp_2026_old_age_dependency_pct"]
+        == pytest.approx(demo["un_wpp_2026_total_dependency_pct"], abs=1e-4)
+    )
+    wa = demo["un_wpp_2026_working_age_15_64_share_pct"]
+    assert (100.0 - wa) / wa * 100.0 == pytest.approx(
+        demo["un_wpp_2026_total_dependency_pct"], abs=1e-3
+    )
+
+    # 3. Climate Risk (ND-GAIN 2026, WorldRiskIndex 2026, CRI 2027) & GCF global portfolio
+    fin = bd_benchmarks.CLIMATE_AND_SOCIAL_FINANCE_FY27
+    gcf = fin["gcf_bangladesh_2026_12_25"]
+    assert (
+        gcf["global_portfolio_gcf_usd_billions"] + gcf["global_portfolio_cofinancing_usd_billions"]
+        == pytest.approx(gcf["global_portfolio_total_usd_billions"], abs=1e-6)
+    )
+    cr = fin["climate_vulnerability_indices_2026"]
+    ndg = cr["nd_gain_2026_data_2024"]
+    assert (ndg["readiness"] - ndg["vulnerability"]) == pytest.approx(
+        ndg["readiness_minus_vulnerability_gap"], abs=1e-6
+    )
+    assert (ndg["readiness"] - ndg["vulnerability"] + 1.0) * 50.0 == pytest.approx(
+        ndg["score"], abs=1e-3
+    )
+    wri = cr["worldriskindex_2026"]
+    assert math.sqrt(wri["exposure"] * wri["vulnerability"]) == pytest.approx(wri["score"], abs=0.01)
+    assert wri["rank"] == 14 and wri["countries_ranked"] == 193
+
+    # 4. World Bank LPI 2023 logistics baseline
+    lpi = bd_benchmarks.INFRASTRUCTURE_AND_COASTAL_ANCHORS["transport_networks_2025_2026"][
+        "wb_lpi_2023_baseline"
+    ]
+    assert lpi["bangladesh_score"] == pytest.approx(2.6)
+    assert lpi["bangladesh_rank"] == 88 and lpi["economies_ranked"] == 139

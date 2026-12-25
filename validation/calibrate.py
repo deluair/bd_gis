@@ -17,6 +17,8 @@ def _check(x, y):
         raise ValueError("x and y must be the same length")
     if len(x) < 3:
         raise InsufficientData(f"need at least 3 pairs, got {len(x)}")
+    if any(isinstance(v, bool) for v in x) or any(isinstance(v, bool) for v in y):
+        raise ValueError("boolean values are not valid numeric inputs")
     ax, ay = np.asarray(x, float), np.asarray(y, float)
     if not (np.all(np.isfinite(ax)) and np.all(np.isfinite(ay))):
         raise ValueError("non-finite (NaN or Inf) values in x or y")

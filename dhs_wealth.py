@@ -12,6 +12,7 @@ Key variables:
 """
 import csv
 import os
+import re
 import zipfile
 from collections import defaultdict
 
@@ -74,12 +75,16 @@ def parse_dct(dct_path):
             if len(parts) < 3:
                 continue
 
-            # New format: type name %Nf
+            # New format: type name %Nf or %W.Df
             if parts[2].startswith("%"):
                 dtype = parts[0]
                 name = parts[1]
                 fmt = parts[2]
-                width = int("".join(c for c in fmt if c.isdigit()))
+                # Extract field width before any decimal specifier (e.g. %8.2f -> 8, not 82)
+                m = re.match(r"%-?(\d+)", fmt)
+                if not m:
+                    continue
+                width = int(m.group(1))
                 columns.append({"name": name, "start": pos, "width": width, "type": dtype})
                 pos += width
 
@@ -179,11 +184,18 @@ def process_survey(zip_name, label, dhs_dir=None):
         print(f"  {zip_name} not found, skipping")
         return None
 
-    # Extract to temp
+    # Extract to temp with path-traversal guard
     import tempfile
     with tempfile.TemporaryDirectory() as tmpdir:
+        dest_real = os.path.realpath(tmpdir)
         with zipfile.ZipFile(zip_path) as zf:
-            zf.extractall(tmpdir)
+            for member in zf.infolist():
+                target_real = os.path.realpath(os.path.join(dest_real, member.filename))
+                if os.path.commonpath([dest_real, target_real]) != dest_real:
+                    raise ValueError(
+                        f"Unsafe zip member path outside target dir: {member.filename!r}"
+                    )
+            zf.extractall(dest_real)
 
         # Find .DAT and .DCT files
         dat_file = None

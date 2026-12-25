@@ -2,7 +2,10 @@
 import csv as _csv
 import math as _math
 
-from bd_benchmarks import load_ecs_division_voters
+from bd_benchmarks import (
+    load_dghs_division_dengue_cases_2026,
+    load_ecs_division_voters,
+)
 from hies_ground_truth import HIES_HCR_BY_DIVISION
 
 
@@ -52,5 +55,6 @@ def load_jrc_division_water(year=2020, season_months=(7, 8, 9)):
 LOADERS = {
     "hies_division_hcr": load_hies_division_hcr,
     "ecs_division_voters": load_ecs_division_voters,
+    "dghs_division_dengue_cases_2026": load_dghs_division_dengue_cases_2026,
     "jrc_division_water": load_jrc_division_water,
 }

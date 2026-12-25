@@ -137,18 +137,25 @@ def download_file(url, dest, description):
 
 
 def unzip_ghsl(zip_path):
-    """Extract GHSL zip, return path to the .tif inside."""
+    """Extract GHSL zip safely (rejecting path traversal), return path to the .tif inside."""
+    dest_real = zip_path.parent.resolve()
     with zipfile.ZipFile(zip_path, "r") as zf:
         tifs = [n for n in zf.namelist() if n.endswith(".tif")]
         if not tifs:
             print(f"  WARNING: no .tif found in {zip_path.name}")
             return None
         for tif in tifs:
-            out = zip_path.parent / tif
+            out = (dest_real / tif).resolve()
+            try:
+                out.relative_to(dest_real)
+            except ValueError as err:
+                raise ValueError(
+                    f"Unsafe zip member path outside target dir: {tif!r}"
+                ) from err
             if out.exists():
                 continue
-            zf.extract(tif, zip_path.parent)
-        return zip_path.parent / tifs[0]
+            zf.extract(tif, dest_real)
+        return (dest_real / tifs[0]).resolve()
 
 
 def decompress_gz(gz_path):

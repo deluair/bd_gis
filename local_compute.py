@@ -1,5 +1,6 @@
 """Local satellite data computation -- replaces GEE for downloaded products."""
 import math
+import re
 import time
 from pathlib import Path
 
@@ -62,6 +63,46 @@ def _find_file(pattern, subdir=None):
 # Forest (Hansen Global Forest Change)
 # =============================================================================
 
+_HANSEN_TILE_RE = re.compile(r"(\d{2}[NS]_\d{3}[EW])", re.IGNORECASE)
+
+
+def _hansen_tile_key(path):
+    """Extract canonical Hansen tile ID (e.g. '30N_080E') from a path, or None."""
+    m = _HANSEN_TILE_RE.search(Path(path).name)
+    return m.group(1).upper() if m else None
+
+
+def _select_hansen_loss_paths(paths):
+    """Deduplicate when both *_loss_* and *_lossyear_* match '*loss*'.
+
+    Prefers lossyear files (which download_local.py fetches and which carry
+    identical >0 loss mask semantics) so treecover/loss pairs never double-count.
+    """
+    lossyear = [p for p in paths if "lossyear" in Path(p).name.lower()]
+    if lossyear:
+        return lossyear
+    return list(paths)
+
+
+def _pair_hansen_tiles(primary_paths, secondary_paths):
+    """Pair two Hansen layer file lists by tile ID when present, else positionally."""
+    p_keys = [_hansen_tile_key(p) for p in primary_paths]
+    s_keys = [_hansen_tile_key(p) for p in secondary_paths]
+    if all(k is not None for k in p_keys) and all(k is not None for k in s_keys):
+        sec_map = dict(zip(s_keys, secondary_paths))
+        pairs = []
+        for k, p in zip(p_keys, primary_paths):
+            if k not in sec_map:
+                raise ValueError(f"Missing matching Hansen tile {k!r} in paired layer")
+            pairs.append((p, sec_map[k]))
+        return pairs
+    if len(primary_paths) != len(secondary_paths):
+        raise ValueError(
+            f"Mismatched Hansen tile counts: {len(primary_paths)} vs {len(secondary_paths)}"
+        )
+    return list(zip(primary_paths, secondary_paths))
+
+
 def compute_forest_stats_local(tree_threshold=30):
     """Compute forest cover stats from Hansen treecover2000, loss, gain.
 
@@ -74,14 +115,14 @@ def compute_forest_stats_local(tree_threshold=30):
     t0 = time.perf_counter()
 
     tc_paths = _find_files("*treecover2000*")
-    loss_paths = _find_files("*loss*")
+    loss_paths = _select_hansen_loss_paths(_find_files("*loss*"))
     gain_paths = _find_files("*gain*")
 
     forest_2000_km2 = 0.0
     forest_loss_km2 = 0.0
     forest_gain_km2 = 0.0
 
-    for tc_path, loss_path in zip(tc_paths, loss_paths):
+    for tc_path, loss_path in _pair_hansen_tiles(tc_paths, loss_paths):
         tc, _, px_area = _read_bd(tc_path)
         loss, _, _ = _read_bd(loss_path)
         forest_mask = tc >= tree_threshold
@@ -115,7 +156,7 @@ def compute_forest_loss_by_year_local(tree_threshold=30):
     tc_paths = _find_files("*treecover2000*")
 
     totals_by_year = {2000 + yr_code: 0.0 for yr_code in range(1, 24)}
-    for ly_path, tc_path in zip(ly_paths, tc_paths):
+    for ly_path, tc_path in _pair_hansen_tiles(ly_paths, tc_paths):
         lossyear, _, px_area = _read_bd(ly_path)
         tc, _, _ = _read_bd(tc_path)
         forest_mask = tc >= tree_threshold

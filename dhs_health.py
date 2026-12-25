@@ -9,6 +9,7 @@ Key indicators:
 """
 import csv
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -42,7 +43,11 @@ def parse_dct(dct_path):
                 continue
             if parts[2].startswith("%"):
                 name = parts[1]
-                width = int("".join(c for c in parts[2] if c.isdigit()))
+                # Extract field width before any decimal specifier (e.g. %8.2f -> 8, not 82)
+                m = re.match(r"%-?(\d+)", parts[2])
+                if not m:
+                    continue
+                width = int(m.group(1))
                 columns.append({"name": name, "start": pos, "width": width})
                 pos += width
             elif len(parts) >= 4 and ":" in parts[2] and "-" in parts[3]:
@@ -70,6 +75,16 @@ def read_int(line, col_map, field, default=0):
         return default
 
 
+def _safe_extract_zip(zf, dest_dir):
+    """Extract zip members safely, rejecting path traversal outside dest_dir."""
+    dest_real = os.path.realpath(dest_dir)
+    for member in zf.infolist():
+        target_real = os.path.realpath(os.path.join(dest_real, member.filename))
+        if os.path.commonpath([dest_real, target_real]) != dest_real:
+            raise ValueError(f"Unsafe zip member path outside target dir: {member.filename!r}")
+    zf.extractall(dest_real)
+
+
 def extract_from_zip(zip_name, dhs_dir=None):
     """Extract DAT and DCT from a DHS zip file, return (dat_path, col_map, tmpdir)."""
     base_dir = DHS_DIR if dhs_dir is None else dhs_dir
@@ -80,7 +95,7 @@ def extract_from_zip(zip_name, dhs_dir=None):
     tmpdir = tempfile.mkdtemp()
     try:
         with zipfile.ZipFile(zip_path) as zf:
-            zf.extractall(tmpdir)
+            _safe_extract_zip(zf, tmpdir)
 
         dat_file = dct_file = None
         for root, dirs, files in os.walk(tmpdir):

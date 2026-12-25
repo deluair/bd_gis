@@ -147,6 +147,11 @@ def get_landsat_collection(start_date, end_date, region=None):
     if region is None:
         region = get_study_area()
 
+    if start_date >= end_date:
+        raise ValueError(
+            f"start_date ({start_date}) must precede end_date ({end_date})"
+        )
+
     start_year = int(start_date[:4])
     end_year = int(end_date[:4])
 
@@ -167,25 +172,22 @@ def get_landsat_collection(start_date, end_date, region=None):
             f"mitigate this, but single-date L7 scenes should be used with caution."
         )
 
+    # Guard each sensor's clipped [sensor_start, sensor_end) range so partial-year
+    # queries (e.g. 2013 dry season before L8 launch, or 2021 dry/monsoon before L9
+    # launch) never pass inverted start > end dates to GEE filterDate().
+    sensor_windows = [
+        # L5 merged first so complete swaths take priority over SLC-off L7 (2003-2012)
+        ("L5", "1984-03-01", "2013-01-01"),
+        ("L7", "1999-01-01", "2025-01-01"),
+        ("L8", "2013-04-01", None),
+        ("L9", "2021-10-01", None),
+    ]
     collections = []
-    # L5: 1984-2012 (merged first so it takes priority over SLC-off L7 in
-    # median composites during the 2003-2012 overlap period)
-    if start_year <= 2012:
-        l5_end = min(end_date, "2012-12-31")
-        collections.append(_get_landsat_collection("L5", start_date, l5_end, region))
-    # L7: 1999-2024 (SLC failed 2003-05-31, ~22% data loss after that date,
-    # but still useful for gap-filling in multi-sensor composites)
-    if start_year <= 2024 and end_year >= 1999:
-        l7_start = max(start_date, "1999-01-01")
-        collections.append(_get_landsat_collection("L7", l7_start, end_date, region))
-    # L8: 2013-present
-    if end_year >= 2013:
-        l8_start = max(start_date, "2013-04-01")
-        collections.append(_get_landsat_collection("L8", l8_start, end_date, region))
-    # L9: 2021-present
-    if end_year >= 2021:
-        l9_start = max(start_date, "2021-10-01")
-        collections.append(_get_landsat_collection("L9", l9_start, end_date, region))
+    for sensor_key, min_start, max_end in sensor_windows:
+        s_start = max(start_date, min_start)
+        s_end = min(end_date, max_end) if max_end is not None else end_date
+        if s_start < s_end:
+            collections.append(_get_landsat_collection(sensor_key, s_start, s_end, region))
 
     if not collections:
         raise ValueError(f"No Landsat data available for {start_date} to {end_date}")

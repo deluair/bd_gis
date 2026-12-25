@@ -16,7 +16,7 @@ def get_population_density(year, region):
     pop_year = min(max(year, 2000), 2020)
     col = (
         ee.ImageCollection(cfg.WORLDPOP["collection"])
-        .filterDate(f"{pop_year}-01-01", f"{pop_year}-12-31")
+        .filterDate(f"{pop_year}-01-01", f"{pop_year + 1}-01-01")
         .filterBounds(region)
         .select(cfg.WORLDPOP["band"])
     )

@@ -41,6 +41,8 @@ def get_chirps_annual(year, region):
 
 def get_chirps_monthly(year, month, region):
     """Get CHIRPS total monthly precipitation (mm)."""
+    if isinstance(month, bool) or not isinstance(month, int) or not (1 <= month <= 12):
+        raise ValueError(f"month must be an integer in 1..12, got {month!r}")
     end_month = month + 1 if month < 12 else 1
     end_year = year if month < 12 else year + 1
     col = (
@@ -183,6 +185,12 @@ def compute_uhi_effect(year, city_name, buffer_urban=5000, buffer_rural=25000, s
     """
     if city_name not in cfg.URBAN_CENTERS:
         raise ValueError(f"Unknown city: {city_name}")
+    if buffer_urban <= 0:
+        raise ValueError(f"buffer_urban must be positive, got {buffer_urban}")
+    if buffer_rural <= buffer_urban + 2000:
+        raise ValueError(
+            f"buffer_rural ({buffer_rural}) must exceed buffer_urban + 2000 ({buffer_urban + 2000})"
+        )
 
     info = cfg.URBAN_CENTERS[city_name]
     center = ee.Geometry.Point([info["lon"], info["lat"]])
@@ -279,6 +287,8 @@ def compute_drought_severity(year, region, scale=None, ref_start=1985, ref_end=2
     standard deviation of annual precipitation over the reference period. Temperature
     anomaly uses the same reference period for consistency.
     """
+    if ref_start > ref_end:
+        raise ValueError(f"ref_start ({ref_start}) must be <= ref_end ({ref_end})")
     if scale is None:
         scale = cfg.CHIRPS["scale"]
 
@@ -307,7 +317,13 @@ def compute_drought_severity(year, region, scale=None, ref_start=1985, ref_end=2
         precip_norm = precip_anomaly.divide(500).clamp(-2, 2).rename("precip_norm")
 
     # Temperature anomaly (higher temp = worse drought)
-    # Uses the same reference period as precipitation
+    # Uses the same reference period as precipitation (MODIS LST starts in 2000)
+    if ref_end < 2000:
+        print(
+            f"  WARNING: reference period end ({ref_end}) predates MODIS LST (2000); "
+            "drought_index is rainfall-only"
+        )
+        return precip_norm.rename("drought_index")
     try:
         lst = get_lst_annual(year, region, "day")
         # Long-term mean LST over the reference period (clamped to MODIS availability)

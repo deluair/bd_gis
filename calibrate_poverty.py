@@ -175,14 +175,20 @@ def calibrate():
     print(f"\nWrote {path}")
 
 
+def _check_finite_numeric(seq, name):
+    for v in seq:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f"{name} must contain only finite numeric values, got {v!r}")
+
+
 def pearson_r(x, y):
     if len(x) != len(y):
         raise ValueError("x and y must be the same length")
+    _check_finite_numeric(x, "x")
+    _check_finite_numeric(y, "y")
     n = len(x)
     if n < 2:
         return 0
-    if not all(math.isfinite(v) for v in x) or not all(math.isfinite(v) for v in y):
-        raise ValueError("x and y must contain only finite values")
     mx = sum(x) / n
     my = sum(y) / n
     num = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
@@ -200,8 +206,8 @@ def ols_fit(x, y):
     n = len(x)
     if n == 0:
         raise ValueError("x and y must be non-empty")
-    if not all(math.isfinite(v) for v in x) or not all(math.isfinite(v) for v in y):
-        raise ValueError("x and y must contain only finite values")
+    _check_finite_numeric(x, "x")
+    _check_finite_numeric(y, "y")
     mx = sum(x) / n
     my = sum(y) / n
     num = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
