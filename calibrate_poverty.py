@@ -1,9 +1,11 @@
 """
 Calibrate satellite poverty index against HIES 2022 ground truth.
 
-The raw satellite poverty index (nightlights + built-up + NDVI + population)
-produces values of ~0.50 for all divisions (no discrimination).
-HIES 2022 shows real variation: 14.8% (Khulna) to 26.9% (Barishal).
+HIES 2022 division poverty headcount ranges from 14.8% (Khulna) to 26.9%
+(Barishal). Although the satellite poverty proxy is percentile-stretched across
+Bangladesh, district-level scoring against IPUMS MPI shows negligible skill
+(see docs/CODEBASE_LEDGER.md); this script provides affine OLS diagnostics and
+leave-one-out CV RMSE rather than a publishable poverty prediction.
 
 Calibration approach:
 1. Load existing satellite poverty index by division (from GEE outputs)

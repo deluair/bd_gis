@@ -4,7 +4,7 @@
 
 ```bash
 pip install -r requirements.txt
-export GEE_PROJECT=your-cloud-project-id            # required; default is the author's project
+export GEE_PROJECT=your-cloud-project-id            # Google Cloud project ID (or `earthengine set_project`)
 python run_pipeline.py --test                       # Quick GEE auth + water test
 python run_pipeline.py --full                       # Full water pipeline (original)
 python run_pipeline.py --full-extended              # 23-module pipeline (NOT all 28)
@@ -12,8 +12,8 @@ python run_pipeline.py --scope sylhet --full        # Scoped to Sylhet
 python run_pipeline.py --nightlights                # Single extended module
 
 pip install -r requirements-dev.txt                 # adds pytest + ruff
-bash scripts/verify.sh                              # lint + syntax + 63 offline tests + privacy/link scans
-pytest -q                                           # 63 tests, no GEE credentials needed
+bash scripts/verify.sh                              # lint + syntax + 66 offline tests + privacy/link scans
+pytest -q                                           # 66 tests, no GEE credentials needed
 ruff check .                                        # config in ruff.toml (incl. F841)
 ```
 
@@ -92,10 +92,11 @@ calibrate_poverty.py    # Calibrate satellite poverty index against HIES 2022
 # ── Validation ──
 validation/registry.py  # Quality-tier thresholds + per-indicator registry
 validation/run.py       # validate_indicator orchestrator + CLI
-validation/reference.py # Ground-truth loaders (HIES + generic CSV)
+validation/reference.py # Pure-Python ground-truth loaders (HIES, ECS voters, generic CSV; lazy EE wrapper)
+validation/reference_ee.py # Earth Engine reference loader (JRC monthly division water)
 validation/calibrate.py # Continuous + categorical agreement statistics
 validation/card.py      # Validation card schema, writer, reader
-tests/                  # 63 pytest tests (validation, invariants, config, survey, benchmarks, regressions), no GEE needed
+tests/                  # 66 pytest tests (validation, invariants, config, survey, benchmarks, regressions), no GEE needed
 
 # ── Reports ──
 generate_report_maps.py # Static publication-quality maps (PNG, 200 DPI; lazy GEE init)
@@ -149,7 +150,7 @@ outputs/                # rivers/ floods/ haors/ changes/ nightlights/ urbanizat
 - Always use `bestEffort=True` and `maxPixels=cfg.MAX_PIXELS` on `reduceRegion()`
 - National-scale reductions: `scale=300-1000`; sub-national: `scale=30-100`
 - National water occurrence uses tiled processing via `tiling.py`
-- GEE project: `cfg.GEE_PROJECT`, from the `GEE_PROJECT` env var, defaulting to `gen-lang-client-0432004086` (the author's project). Never hardcode it in a module.
+- GEE project: `cfg.GEE_PROJECT`, from the `GEE_PROJECT` env var (defaults to `None`; falls back to `earthengine set_project` or raises a clear `RuntimeError`). Never hardcode a GCP project ID in any module.
 - Survey/thumbnail overrides: `BD_GIS_DHS_DIR`, `BD_GIS_IPUMS_PATH`, `BD_GIS_THUMBNAIL_DIR` (never hardcode machine-specific paths).
 
 ### Geographic Reference Points

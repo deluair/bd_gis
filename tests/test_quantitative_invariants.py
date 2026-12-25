@@ -397,3 +397,82 @@ def test_bd_benchmarks_arithmetic_conservation_and_provenance():
         bd_benchmarks.DOE_AQI_BENCHMARKS["live_cams_dhaka_2026_12_25"]["active_dhaka_3station_mean"],
         abs=0.05,
     )
+
+
+def test_local_landcover_worldpop_density_and_slum_area_wgs84(monkeypatch, tmp_path):
+    """Regression: local_landcover must convert WorldPop people/pixel to people/km2
+    and weight slum_proxy_km2 by WGS84 pixel area while rejecting NaN/Inf."""
+    _import_local_compute_offline(monkeypatch)
+    lc = importlib.import_module("local_landcover")
+
+    # 30-arcsec pixel at 23.7N has area ~0.788 km2.
+    # Pixel 0: 8,000 people -> density ~10,152/km2 (>= 10,000/km2 threshold!)
+    # Pixel 1: 4,000 people -> density ~5,076/km2
+    # Pixel 2: Inf (must be excluded), Pixel 3: -99999 nodata (must be excluded)
+    px_area = 0.788
+    arr = np.array([[8000.0, 4000.0], [float("inf"), -99999.0]], dtype=np.float32)
+    fake_pop = tmp_path / "bgd_ppp_2020_1km_Aggregated.tif"
+    fake_pop.write_bytes(b"")
+
+    monkeypatch.setattr(lc, "LOCAL_DATA", str(tmp_path))
+    monkeypatch.setattr(lc, "OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(lc, "read_bd_raster", lambda path: (arr, None, None, -99999.0, None, px_area))
+
+    stats = lc.compute_landcover_stats()
+    assert stats["population_2020"] == pytest.approx(12000.0)
+    assert stats["pop_density_mean"] == pytest.approx(12000.0 / (2 * px_area))
+
+    slum = lc.compute_slum_proxy()
+    assert slum["pixels_gte_10000"] == 1
+    assert slum["pixels_gte_5000"] == 2
+    assert isinstance(slum["slum_proxy_km2"], float)
+    assert slum["slum_proxy_km2"] == pytest.approx(round(1 * px_area, 2))
+
+
+def test_dhs_wealth_excludes_missing_quintile_code_9(tmp_path):
+    """Regression: hv270 == 9 (missing) must not dilute quintile shares below 100%."""
+    import dhs_wealth
+
+    dct = tmp_path / "W.DCT"
+    dct.write_text(
+        "long hv005 %8f\nbyte hv024 %2f\nbyte hv025 %1f\nbyte hv270 %1f\nlong hv271 %7f\n"
+    )
+    dat = tmp_path / "W.DAT"
+    # Row 1: q=1, Row 2: q=5, Row 3: q=9 (missing — must be excluded)
+    dat.write_text(" 1000000 311  10000\n 1000000 315  90000\n 1000000 319      0\n")
+    cols = dhs_wealth.parse_dct(str(dct))
+    records = dhs_wealth.extract_wealth_from_dat(str(dat), cols)
+    assert len(records) == 2
+    agg = dhs_wealth.aggregate_by_division(records)
+    row = agg[0]
+    q_sum = sum(row[f"quintile_{q}_pct"] for q in range(1, 6))
+    assert q_sum == pytest.approx(100.0)
+
+
+def test_init_gee_handles_unset_project_cleanly(monkeypatch):
+    """Regression: no hardcoded personal GCP project default; clear error when unset."""
+    import os
+
+    import ee
+
+    import config as cfg
+    import data_acquisition
+
+    if not os.environ.get("GEE_PROJECT"):
+        assert cfg.GEE_PROJECT is None
+
+    monkeypatch.setattr(cfg, "GEE_PROJECT", None)
+
+    def _fail_init(**kw):
+        raise RuntimeError("no default project")
+
+    monkeypatch.setattr(ee, "Initialize", _fail_init)
+    with pytest.raises(RuntimeError, match="GEE_PROJECT is not set"):
+        data_acquisition.init_gee()
+
+    # When GEE_PROJECT is set, ee.Initialize receives project=<id>
+    seen = []
+    monkeypatch.setattr(cfg, "GEE_PROJECT", "example-project-123")
+    monkeypatch.setattr(ee, "Initialize", lambda **kw: seen.append(kw))
+    data_acquisition.init_gee()
+    assert seen == [{"project": "example-project-123"}]

@@ -91,7 +91,7 @@ def compute_landcover_stats():
             results["forest_current_km2"] = current
             print(f"    Forest ~2023: {current:,.0f} km2 ({current/total_area*100:.1f}%)")
 
-    # 2. Built-up area from existing GEE outputs (GHSL tiles on disk are wrong row: R4=50N, BD needs R7=20N)
+    # 2. Built-up area from existing GEE urbanization output (when available)
     print("\n  Processing built-up area (from GEE timeseries)...")
     builtup_csv = os.path.join(OUTPUT_DIR, "urbanization", "builtup_timeseries.csv")
     if os.path.exists(builtup_csv):
@@ -132,15 +132,16 @@ def compute_landcover_stats():
     print(f"    Permanent water (>{perm_min:.0f}% occurrence): {permanent_water:,.0f} km2")
     print(f"    Seasonal water ({seas_min:.0f}-{perm_min:.0f}%): {seasonal_water:,.0f} km2")
 
-    # 4. Population from WorldPop
+    # 4. Population from WorldPop (people per 30-arcsec pixel; convert to people/km2 via pixel area)
     print("\n  Processing WorldPop population...")
     pop_path = os.path.join(LOCAL_DATA, "bgd_ppp_2020_1km_Aggregated.tif")
     if os.path.exists(pop_path):
-        pop, _, _, nd, _, _ = read_bd_raster(pop_path)
+        pop, _, _, nd, _, pop_px_area = read_bd_raster(pop_path)
         valid = pop[np.isfinite(pop) & (pop >= 0)] if nd is None else pop[np.isfinite(pop) & (pop != nd) & (pop >= 0)]
         total_pop = float(valid.sum())
+        total_pop_area_km2 = valid.size * pop_px_area
         results["population_2020"] = total_pop
-        results["pop_density_mean"] = float(valid.mean()) if valid.size else 0.0
+        results["pop_density_mean"] = (total_pop / total_pop_area_km2) if total_pop_area_km2 > 0 else 0.0
         print(f"    Total population 2020: {total_pop:,.0f}")
         print(f"    Mean density: {results['pop_density_mean']:,.0f} per km2")
 
@@ -177,23 +178,28 @@ def compute_slum_proxy():
         print("  WorldPop not found, skipping")
         return {}
 
-    pop, _, _, pop_nd, _, _ = read_bd_raster(pop_path)
+    pop, _, _, pop_nd, _, pop_px_area = read_bd_raster(pop_path)
 
-    # Count pixels with very high density
-    valid_pop = np.where((pop > 0) if pop_nd is None else ((pop != pop_nd) & (pop > 0)), pop, 0)
+    # Convert WorldPop people-per-pixel (~0.788 km2 at 23.7N) to people/km2
+    # while excluding NaN/Inf and nodata pixels.
+    valid_mask = np.isfinite(pop) & (pop > 0)
+    if pop_nd is not None:
+        valid_mask &= pop != pop_nd
+    density_per_km2 = np.where(valid_mask, pop / pop_px_area, 0.0) if pop_px_area > 0 else np.zeros_like(pop, dtype=float)
 
     thresholds = [1000, 2000, 5000, 10000, 20000]
     results = {}
-    print("  Population density distribution (1km pixels):")
+    print("  Population density distribution (30-arcsec pixels):")
     for t in thresholds:
-        count = (valid_pop >= t).sum()
-        results[f"pixels_gte_{t}"] = int(count)
-        print(f"    >= {t:>6,}/km2: {count:>5} pixels ({count:>5} km2)")
+        count = int(np.count_nonzero(density_per_km2 >= t))
+        area_km2 = count * pop_px_area
+        results[f"pixels_gte_{t}"] = count
+        print(f"    >= {t:>6,}/km2: {count:>5} pixels ({area_km2:>7.1f} km2)")
 
-    # Extreme density (>10000/km2) as slum proxy
-    slum_proxy_km2 = (valid_pop >= 10000).sum()
+    # Extreme density (>=10,000/km2) as slum proxy
+    slum_proxy_km2 = round(float(results["pixels_gte_10000"] * pop_px_area), 2)
     results["slum_proxy_km2"] = slum_proxy_km2
-    print(f"\n  Slum proxy (density >= 10,000/km2): {slum_proxy_km2} km2")
+    print(f"\n  Slum proxy (density >= 10,000/km2): {slum_proxy_km2:,.2f} km2")
 
     return results
 

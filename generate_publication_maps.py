@@ -33,7 +33,8 @@ def _init_runtime():
     OUT = os.path.join(cfg.OUTPUT_DIR, "publication_maps")
     os.makedirs(OUT, exist_ok=True)
     if REGION is None:
-        ee.Initialize(project=cfg.GEE_PROJECT)
+        init_kwargs = {"project": cfg.GEE_PROJECT} if cfg.GEE_PROJECT else {}
+        ee.Initialize(**init_kwargs)
         REGION = get_study_area()
     return REGION
 

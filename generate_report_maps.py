@@ -36,7 +36,8 @@ def _init_runtime():
     OUT = cfg.OUTPUT_DIR
     os.makedirs(os.path.join(OUT, "report_maps"), exist_ok=True)
     if REGION is None:
-        ee.Initialize(project=cfg.GEE_PROJECT)
+        init_kwargs = {"project": cfg.GEE_PROJECT} if cfg.GEE_PROJECT else {}
+        ee.Initialize(**init_kwargs)
         REGION = get_study_area()
     DIMS = 2048 if cfg.SCOPE == "national" else 1024
     TITLE_PREFIX = cfg.scope_label()

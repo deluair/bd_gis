@@ -31,7 +31,8 @@ def _init_runtime(out_dir: Path | None = None) -> Path:
     global OUT, BD_BOUNDS
     if out_dir is not None:
         OUT = Path(out_dir)
-    ee.Initialize(project=cfg.GEE_PROJECT)
+    init_kwargs = {"project": cfg.GEE_PROJECT} if cfg.GEE_PROJECT else {}
+    ee.Initialize(**init_kwargs)
     OUT.mkdir(parents=True, exist_ok=True)
     BD_BOUNDS = ee.Geometry.Rectangle([88.0, 20.5, 92.7, 26.7])
     return OUT
@@ -39,7 +40,7 @@ def _init_runtime(out_dir: Path | None = None) -> Path:
 
 def fetch(url: str, path: Path) -> None:
     print(f"  → {path.name}")
-    req = urllib.request.Request(url, headers={"User-Agent": "bdpolicylab"})
+    req = urllib.request.Request(url, headers={"User-Agent": "bd_gis"})
     with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as f:
         f.write(r.read())
 

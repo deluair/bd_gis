@@ -55,10 +55,13 @@ skip_files = {
 patterns = [
     ("macOS home path", re.compile(r"/Users/[A-Za-z0-9_.-]+")),
     ("Linux home path", re.compile(r"/home/[A-Za-z0-9_.-]+")),
+    ("Tilde home path", re.compile(r"~/")),
     ("Windows drive path", re.compile(r"[A-Za-z]:\\\\Users\\\\")),
     ("CloudStorage path", re.compile(r"CloudStorage")),
     ("UTK personal path", re.compile(r"UniversityofTennessee")),
     ("Personal email", re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail|yahoo|hotmail|outlook)\.com")),
+    ("Internal host/infra", re.compile(r"(?:tailscale|ovh\.us|40\.160\.|\b(?:agentbox\d*|dulalm[45]|macmini)\b)", re.IGNORECASE)),
+    ("Personal GCP project ID", re.compile(r"gen-lang-client-")),
     ("AWS access key", re.compile(r"AKIA[0-9A-Z]{16}")),
     ("GitHub token", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}")),
     ("Private key block", re.compile(r"BEGIN [A-Z ]*PRIVATE KEY")),

@@ -125,7 +125,8 @@ def extract_wealth_from_dat(dat_path, col_map):
                     score_raw = line[hv271["start"]:hv271["start"] + hv271["width"]].strip()
                     score = int(score_raw or "0") / 100000.0  # 5 implied decimals
 
-                if division > 0 and quintile > 0:
+                # Valid DHS wealth quintiles are strictly 1..5 (exclude 0/9 missing codes)
+                if division > 0 and 1 <= quintile <= 5:
                     results.append({
                         "division_code": division,
                         "urban": urban,

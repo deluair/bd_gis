@@ -55,13 +55,13 @@ earthengine authenticate
 export GEE_PROJECT=your-cloud-project-id
 ```
 
-`GEE_PROJECT` defaults to the original author's project, which you will not have access to, so setting it is effectively required.
+`GEE_PROJECT` defaults to unset (`None`); Earth Engine uses your default configured project (`earthengine set_project`) when unset, or raises an explicit error if no project is configured.
 
 ### Environment variables
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GEE_PROJECT` | author's GCP project | Required Google Cloud project ID for Earth Engine billing/quota |
+| `GEE_PROJECT` | unset (`None`) | Google Cloud project ID for Earth Engine billing/quota (recommended; falls back to `earthengine set_project`) |
 | `BD_GIS_SCOPE` | `national` | Default geographic scope (`national`, `sylhet`, or a division name) |
 | `BD_GIS_DHS_DIR` | `local_data/dhs` | Directory containing DHS Bangladesh `.zip` archives (`dhs_health.py`, `dhs_wealth.py`) |
 | `BD_GIS_IPUMS_PATH` | `local_data/ipums/ipumsi_bd_comprehensive_v3.csv.gz` | Path to IPUMS International Bangladesh census `.csv.gz` (`ipums_poverty.py`, `ipums_demographics.py`) |
@@ -223,9 +223,15 @@ Registered indicators:
 The registry records a standing caveat on the optical comparison: JRC is itself Landsat-derived, so agreement there is partly circular and is not a fully independent validation. The SAR comparison is genuinely cross-sensor.
 
 ```bash
+# Offline smoke test on bundled division fixture (no GEE required):
+python -m validation.run gis_poverty_index \
+  --predicted-csv tests/fixtures/poverty_division_pred.csv \
+  --unit-col division --value-col value --period 2022
+
+# Against live output from `python run_pipeline.py --poverty`:
 python -m validation.run gis_poverty_index \
   --predicted-csv outputs/poverty/poverty_by_division.csv \
-  --unit-col division --value-col poverty_index
+  --unit-col ADM1_NAME --value-col poverty_index_popwt --period 2020
 ```
 
 A test guard (`tests/test_coverage.py`) requires every registered indicator to have an implemented reference loader.
@@ -291,7 +297,7 @@ All generated products land in `outputs/` (gitignored), organised by domain (`ri
 
 ```bash
 pip install -r requirements-dev.txt
-bash scripts/verify.sh   # ruff lint (incl. F841 + S110/S112) + syntax + 63 offline tests + privacy/link scans
+bash scripts/verify.sh   # ruff lint (incl. F841 + S110/S112) + syntax + 66 offline tests + privacy/link scans
 ```
 
 `scripts/verify.sh` runs completely locally in under 2 seconds with zero Earth Engine credentials (automatically falling back to `uv run` if the active `pytest` lacks `numpy` or `earthengine-api`). On this public repository, `.github/workflows/ci.yml` also runs `ruff`, the offline `pytest` suite on Python 3.11 and 3.12, and a clean-environment import check across root modules.

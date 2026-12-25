@@ -12,11 +12,18 @@ import config as cfg
 
 def init_gee():
     """Authenticate and initialize Google Earth Engine."""
+    init_kwargs = {"project": cfg.GEE_PROJECT} if cfg.GEE_PROJECT else {}
     try:
-        ee.Initialize(project=cfg.GEE_PROJECT)
-    except Exception:
+        ee.Initialize(**init_kwargs)
+    except Exception as first_err:
+        if not cfg.GEE_PROJECT:
+            raise RuntimeError(
+                "Google Earth Engine initialization failed and GEE_PROJECT is not set. "
+                "Run `earthengine authenticate` and `export GEE_PROJECT=your-cloud-project-id` "
+                "(or configure a default project with `earthengine set_project`)."
+            ) from first_err
         ee.Authenticate()
-        ee.Initialize(project=cfg.GEE_PROJECT)
+        ee.Initialize(**init_kwargs)
     print("GEE initialized successfully.")
 
 
