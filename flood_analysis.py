@@ -252,12 +252,14 @@ def compute_flood_frequency(start_year, end_year, region=None):
     if region is None:
         region = get_study_area()
 
-    # Build image collection server-side for flood frequency
+    # Build image collection server-side for flood frequency.
+    # Keep binary 0/1 values (do NOT .selfMask(), which would mask out 0s and
+    # turn sum()/count() into k/k = 1.0 everywhere a pixel ever flooded).
     flood_images = []
     for year in range(start_year, end_year + 1):
         try:
             extents = get_annual_water_extents(year, region)
-            flood_images.append(extents["monsoon_water"].selfMask().rename("flood"))
+            flood_images.append(extents["monsoon_water"].toFloat().rename("flood"))
         except Exception as e:
             print(f"  Flood frequency year {year} skipped: {e}")
 
@@ -265,7 +267,8 @@ def compute_flood_frequency(start_year, end_year, region=None):
         return ee.Image.constant(0).rename("flood_frequency")
 
     collection = ee.ImageCollection(flood_images)
-    frequency = collection.sum().divide(collection.count()).rename("flood_frequency")
+    # mean() over binary 0/1 masks = flooded_years / valid_observed_years in [0, 1]
+    frequency = collection.mean().rename("flood_frequency")
     return frequency
 
 

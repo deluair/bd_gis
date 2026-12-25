@@ -22,7 +22,7 @@ def get_grace_tws(year, region):
     """
     col = (
         ee.ImageCollection(cfg.GRACE_MASCON["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
         .select(cfg.GRACE_MASCON["band"])
     )
@@ -89,7 +89,7 @@ def compute_tws_trend_map(region):
 
     col = (
         ee.ImageCollection(cfg.GRACE_MASCON["collection"])
-        .filterDate(f"{start_year}-01-01", f"{end_year}-12-31")
+        .filterDate(f"{start_year}-01-01", f"{end_year + 1}-01-01")
         .filterBounds(region)
         .select(cfg.GRACE_MASCON["band"])
     )
@@ -129,7 +129,7 @@ def _get_gldas_soil_moisture(year, region):
     bands = cfg.GLDAS_NOAH["soil_moisture_bands"]
     col = (
         ee.ImageCollection(cfg.GLDAS_NOAH["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
         .select(bands)
     )
@@ -155,7 +155,7 @@ def _get_surface_water_thickness(year, region):
     """
     jrc_monthly = (
         ee.ImageCollection(cfg.JRC_MONTHLY)
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
     )
     # JRC MonthlyHistory: 0 = no data, 1 = not water, 2 = water
@@ -189,17 +189,26 @@ def compute_groundwater_anomaly(region, scale=25000):
     start_year = cfg.GRACE_MASCON["years"][0]
     end_year = cfg.GRACE_MASCON["years"][1]
 
-    # Reference period means for anomaly computation
+    # Reference period means (2004-2009 GRACE baseline) for anomaly conservation
     sm_ref_images = []
+    sw_ref_images = []
     for y in range(ref_start, ref_end + 1):
         try:
             sm_ref_images.append(_get_gldas_soil_moisture(y, region))
         except Exception as e:
             print(f"  GLDAS soil moisture ref year {y} skipped: {e}")
+        try:
+            sw_ref_images.append(_get_surface_water_thickness(y, region))
+        except Exception as e:
+            print(f"  JRC surface water ref year {y} skipped: {e}")
 
     sm_ref_mean = (
         ee.ImageCollection(sm_ref_images).mean() if sm_ref_images
         else ee.Image.constant(0).rename("soil_moisture_cm")
+    )
+    sw_ref_mean = (
+        ee.ImageCollection(sw_ref_images).mean() if sw_ref_images
+        else ee.Image.constant(0).rename("surface_water_cm")
     )
 
     results = []
@@ -213,13 +222,16 @@ def compute_groundwater_anomaly(region, scale=25000):
             sm_anomaly = sm_img.subtract(sm_ref_mean).rename("sm_anomaly_cm")
 
             sw_img = _get_surface_water_thickness(year, region)
+            sw_anomaly = sw_img.subtract(sw_ref_mean).rename("sw_anomaly_cm")
 
-            # GWS = TWS - SM_anomaly - SW (SW is already small, no ref needed)
-            gws = tws_img.subtract(sm_anomaly).subtract(sw_img).rename("gws_anomaly_cm")
+            # GWS_anomaly = TWS_anomaly - SM_anomaly - SW_anomaly
+            # Subtracting the 2004-2009 baseline from SW avoids a constant -5 to -8 cm
+            # bias across Bangladesh's wet deltaic floodplains.
+            gws = tws_img.subtract(sm_anomaly).subtract(sw_anomaly).rename("gws_anomaly_cm")
 
             stats = (
                 tws_img.addBands(sm_anomaly)
-                .addBands(sw_img)
+                .addBands(sw_anomaly)
                 .addBands(gws)
                 .reduceRegion(
                     reducer=ee.Reducer.mean(),
@@ -233,7 +245,7 @@ def compute_groundwater_anomaly(region, scale=25000):
                 "year": year,
                 "tws_cm": stats.get("tws_anomaly_cm"),
                 "sm_cm": stats.get("sm_anomaly_cm"),
-                "sw_cm": stats.get("surface_water_cm"),
+                "sw_cm": stats.get("sw_anomaly_cm"),
                 "gws_cm": stats.get("gws_anomaly_cm"),
             })
         except Exception as e:
@@ -246,13 +258,20 @@ def compute_groundwater_anomaly(region, scale=25000):
 # Depletion Hotspots
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def identify_depletion_hotspots(region, depletion_threshold=-2.0):
+# Default GRACE TWS depletion threshold: -0.15 cm/month = -1.8 cm/year LWE,
+# consistent with severe aquifer depletion rates documented in the Barind Tract
+# and Dhaka metro (Shamsudduha et al. 2012, Water Resources Research).
+DEFAULT_DEPLETION_THRESHOLD_CM_PER_MONTH = -0.15
+
+
+def identify_depletion_hotspots(region, depletion_threshold=DEFAULT_DEPLETION_THRESHOLD_CM_PER_MONTH):
     """
     Identify areas with significant negative TWS trend.
 
     Threshold: pixels where the TWS slope < depletion_threshold cm/month
-    are flagged as depletion hotspots. Default -2.0 cm/month is a strong
-    signal; adjust for sensitivity.
+    are flagged as depletion hotspots. Default -0.15 cm/month (-1.8 cm/year LWE)
+    reflects severe groundwater depletion in Bangladesh (prior -2.0 cm/month
+    equated to -24 cm/year and flagged zero pixels).
 
     Returns:
         hotspot_mask: binary image (1 = depleting)
@@ -292,8 +311,12 @@ def identify_depletion_hotspots(region, depletion_threshold=-2.0):
                 )
             )
 
+            mean_slope_mo = local_stats.get("tws_slope_cm_per_month_mean")
             hotspot_stats[name] = {
-                "mean_slope_cm_per_month": local_stats.get("tws_slope_cm_per_month_mean"),
+                "mean_slope_cm_per_month": mean_slope_mo,
+                "mean_slope_cm_per_year": ee.Algorithms.If(
+                    mean_slope_mo, ee.Number(mean_slope_mo).multiply(12), None
+                ),
                 "min_slope_cm_per_month": local_stats.get("tws_slope_cm_per_month_min"),
                 "depleting_area_m2": hotspot_area.get("depletion_hotspot"),
                 "lat": info["lat"],

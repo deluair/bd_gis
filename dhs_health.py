@@ -120,8 +120,9 @@ def process_kids_recode(zip_name, label, dhs_dir=None):
 
     div_data = defaultdict(lambda: {
         "count": 0, "weight": 0,
-        "stunted": 0, "wasted": 0, "underweight": 0,
-        "stunted_severe": 0, "wasted_severe": 0, "underweight_severe": 0,
+        "stunted": 0, "stunted_severe": 0, "stunted_total": 0,
+        "wasted": 0, "wasted_severe": 0, "wasted_total": 0,
+        "underweight": 0, "underweight_severe": 0, "underweight_total": 0,
         "diarrhea": 0, "diarrhea_total": 0,
         "fever": 0, "fever_total": 0,
         "bcg": 0, "measles": 0, "vacc_total": 0,
@@ -138,11 +139,14 @@ def process_kids_recode(zip_name, label, dhs_dir=None):
                 d["count"] += 1
                 d["weight"] += wt
 
-                # Anthropometry (z-scores, 2 implied decimals in DHS)
-                # Stunted: HAZ < -200, severe: < -300
+                # Anthropometry (z-scores, 2 implied decimals in DHS).
+                # Per DHS Guide to DHS Statistics, denominators must restrict to
+                # measured children with valid non-flagged z-scores (excluding
+                # deceased/unmeasured/flagged codes 9996-9999), not all KR rows.
                 if has_hw70:
                     haz = read_int(line, col_map, "hw70", 9999)
                     if -600 <= haz <= 600:
+                        d["stunted_total"] += wt
                         if haz < -200:
                             d["stunted"] += wt
                         if haz < -300:
@@ -150,6 +154,7 @@ def process_kids_recode(zip_name, label, dhs_dir=None):
 
                 hw71 = read_int(line, col_map, "hw71", 9999) if "hw71" in col_map else 9999
                 if -500 <= hw71 <= 500:
+                    d["wasted_total"] += wt
                     if hw71 < -200:
                         d["wasted"] += wt
                     if hw71 < -300:
@@ -157,6 +162,7 @@ def process_kids_recode(zip_name, label, dhs_dir=None):
 
                 hw72 = read_int(line, col_map, "hw72", 9999) if "hw72" in col_map else 9999
                 if -600 <= hw72 <= 600:
+                    d["underweight_total"] += wt
                     if hw72 < -200:
                         d["underweight"] += wt
                     if hw72 < -300:
@@ -198,15 +204,14 @@ def process_kids_recode(zip_name, label, dhs_dir=None):
     for div_name, d in sorted(div_data.items()):
         if d["weight"] == 0:
             continue
-        w = d["weight"]
         results.append({
             "survey": label, "division": div_name, "children": d["count"],
-            "stunted_pct": d["stunted"] / w * 100 if w else 0,
-            "wasted_pct": d["wasted"] / w * 100 if w else 0,
-            "underweight_pct": d["underweight"] / w * 100 if w else 0,
-            "diarrhea_pct": d["diarrhea"] / d["diarrhea_total"] * 100 if d["diarrhea_total"] else 0,
-            "fever_pct": d["fever"] / d["fever_total"] * 100 if d["fever_total"] else 0,
-            "bcg_pct": d["bcg"] / d["vacc_total"] * 100 if d["vacc_total"] else 0,
+            "stunted_pct": d["stunted"] / d["stunted_total"] * 100 if d["stunted_total"] else 0.0,
+            "wasted_pct": d["wasted"] / d["wasted_total"] * 100 if d["wasted_total"] else 0.0,
+            "underweight_pct": d["underweight"] / d["underweight_total"] * 100 if d["underweight_total"] else 0.0,
+            "diarrhea_pct": d["diarrhea"] / d["diarrhea_total"] * 100 if d["diarrhea_total"] else 0.0,
+            "fever_pct": d["fever"] / d["fever_total"] * 100 if d["fever_total"] else 0.0,
+            "bcg_pct": d["bcg"] / d["vacc_total"] * 100 if d["vacc_total"] else 0.0,
         })
 
     print(f"  {sum(d['count'] for d in div_data.values()):,} children")
@@ -230,10 +235,10 @@ def process_women_recode(zip_name, label, dhs_dir=None):
 
     div_data = defaultdict(lambda: {
         "count": 0, "weight": 0,
-        "using_contraception": 0, "modern_method": 0,
+        "using_contraception": 0, "modern_method": 0, "contraception_total": 0,
         "anc_4plus": 0, "anc_total": 0,
         "facility_delivery": 0, "delivery_total": 0,
-        "total_children": 0,
+        "total_children": 0, "children_total": 0,
     })
 
     try:
@@ -247,13 +252,15 @@ def process_women_recode(zip_name, label, dhs_dir=None):
                 d["count"] += 1
                 d["weight"] += wt
 
-                # Current contraception use
+                # Current contraception use (exclude missing v313 == 9 from denominator)
                 if "v313" in col_map:
                     v313 = read_int(line, col_map, "v313", 9)
-                    if v313 > 0 and v313 < 9:
-                        d["using_contraception"] += wt
-                    if v313 == 3:  # modern method
-                        d["modern_method"] += wt
+                    if 0 <= v313 < 9:
+                        d["contraception_total"] += wt
+                        if v313 > 0:
+                            d["using_contraception"] += wt
+                        if v313 == 3:  # modern method
+                            d["modern_method"] += wt
 
                 # Antenatal care (4+ visits)
                 if "m14" in col_map:
@@ -273,8 +280,10 @@ def process_women_recode(zip_name, label, dhs_dir=None):
 
                 # Children ever born
                 if "v201" in col_map:
-                    v201 = read_int(line, col_map, "v201", 0)
-                    d["total_children"] += v201 * wt
+                    v201 = read_int(line, col_map, "v201", 99)
+                    if 0 <= v201 < 98:
+                        d["total_children"] += v201 * wt
+                        d["children_total"] += wt
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -282,14 +291,15 @@ def process_women_recode(zip_name, label, dhs_dir=None):
     for div_name, d in sorted(div_data.items()):
         if d["weight"] == 0:
             continue
-        w = d["weight"]
+        cw = d["contraception_total"]
+        chw = d["children_total"]
         results.append({
             "survey": label, "division": div_name, "women": d["count"],
-            "contraception_pct": d["using_contraception"] / w * 100,
-            "modern_method_pct": d["modern_method"] / w * 100,
-            "anc_4plus_pct": d["anc_4plus"] / d["anc_total"] * 100 if d["anc_total"] else 0,
-            "facility_delivery_pct": d["facility_delivery"] / d["delivery_total"] * 100 if d["delivery_total"] else 0,
-            "mean_children": d["total_children"] / w,
+            "contraception_pct": d["using_contraception"] / cw * 100 if cw else 0.0,
+            "modern_method_pct": d["modern_method"] / cw * 100 if cw else 0.0,
+            "anc_4plus_pct": d["anc_4plus"] / d["anc_total"] * 100 if d["anc_total"] else 0.0,
+            "facility_delivery_pct": d["facility_delivery"] / d["delivery_total"] * 100 if d["delivery_total"] else 0.0,
+            "mean_children": d["total_children"] / chw if chw else 0.0,
         })
 
     print(f"  {sum(d['count'] for d in div_data.values()):,} women")

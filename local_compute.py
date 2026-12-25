@@ -35,9 +35,19 @@ def _read_bd(path):
         )
         data = src.read(1, window=window)
         transform = src.window_transform(window)
-        res = src.res  # (y_deg, x_deg)
-        pixel_area_km2 = (res[0] * _DEG_LAT_KM) * (res[1] * _DEG_LON_KM)
+        res = src.res  # rasterio src.res is (x_res, y_res) = (lon_deg, lat_deg)
+        pixel_area_km2 = (res[0] * _DEG_LON_KM) * (res[1] * _DEG_LAT_KM)
         return data, transform, pixel_area_km2
+
+
+def _find_files(pattern, subdir=None):
+    """Find all matching files under LOCAL_DATA, preferring *_bd.tif over raw tiles."""
+    base = LOCAL_DATA / subdir if subdir else LOCAL_DATA
+    matches = sorted(base.glob(pattern))
+    if not matches:
+        raise FileNotFoundError(f"No file matching '{pattern}' in {base}")
+    bd_matches = [m for m in matches if "_bd" in m.stem]
+    return bd_matches if bd_matches else matches
 
 
 def _find_file(pattern, subdir=None):
@@ -45,13 +55,7 @@ def _find_file(pattern, subdir=None):
 
     Prefers *_bd.tif (clipped to Bangladesh) over raw global tiles.
     """
-    base = LOCAL_DATA / subdir if subdir else LOCAL_DATA
-    matches = sorted(base.glob(pattern))
-    if not matches:
-        raise FileNotFoundError(f"No file matching '{pattern}' in {base}")
-    # Prefer BD-clipped files
-    bd_matches = [m for m in matches if "_bd" in m.stem]
-    return bd_matches[0] if bd_matches else matches[0]
+    return _find_files(pattern, subdir=subdir)[0]
 
 
 # =============================================================================
@@ -61,22 +65,32 @@ def _find_file(pattern, subdir=None):
 def compute_forest_stats_local(tree_threshold=30):
     """Compute forest cover stats from Hansen treecover2000, loss, gain.
 
+    Sums across all available tiles (e.g. 30N_080E + 30N_090E) and intersects
+    loss with treecover2000 >= tree_threshold so total loss conserves with
+    sum(compute_forest_loss_by_year_local()).
+
     Returns dict with forest_2000_km2, forest_loss_km2, forest_gain_km2.
     """
     t0 = time.perf_counter()
 
-    tc_path = _find_file("*treecover2000*")
-    loss_path = _find_file("*loss*")
-    gain_path = _find_file("*gain*")
+    tc_paths = _find_files("*treecover2000*")
+    loss_paths = _find_files("*loss*")
+    gain_paths = _find_files("*gain*")
 
-    tc, _, px_area = _read_bd(tc_path)
-    loss, _, _ = _read_bd(loss_path)
-    gain, _, _ = _read_bd(gain_path)
+    forest_2000_km2 = 0.0
+    forest_loss_km2 = 0.0
+    forest_gain_km2 = 0.0
 
-    forest_mask = tc >= tree_threshold
-    forest_2000_km2 = float(np.count_nonzero(forest_mask) * px_area)
-    forest_loss_km2 = float(np.count_nonzero(loss > 0) * px_area)
-    forest_gain_km2 = float(np.count_nonzero(gain > 0) * px_area)
+    for tc_path, loss_path in zip(tc_paths, loss_paths):
+        tc, _, px_area = _read_bd(tc_path)
+        loss, _, _ = _read_bd(loss_path)
+        forest_mask = tc >= tree_threshold
+        forest_2000_km2 += float(np.count_nonzero(forest_mask) * px_area)
+        forest_loss_km2 += float(np.count_nonzero((loss > 0) & forest_mask) * px_area)
+
+    for gain_path in gain_paths:
+        gain, _, px_area = _read_bd(gain_path)
+        forest_gain_km2 += float(np.count_nonzero(gain > 0) * px_area)
 
     elapsed = time.perf_counter() - t0
     print(f"  Local forest stats: {elapsed:.2f}s (vs ~120s on GEE)")
@@ -92,25 +106,27 @@ def compute_forest_loss_by_year_local(tree_threshold=30):
     """Compute annual forest loss area from Hansen lossyear band.
 
     lossyear values: 0 = no loss, 1-23 = year since 2000 (2001-2023).
+    Sums across all matching tiles covering Bangladesh.
     Returns list of {year, loss_km2}.
     """
     t0 = time.perf_counter()
 
-    ly_path = _find_file("*lossyear*")
-    tc_path = _find_file("*treecover2000*")
+    ly_paths = _find_files("*lossyear*")
+    tc_paths = _find_files("*treecover2000*")
 
-    lossyear, _, px_area = _read_bd(ly_path)
-    tc, _, _ = _read_bd(tc_path)
+    totals_by_year = {2000 + yr_code: 0.0 for yr_code in range(1, 24)}
+    for ly_path, tc_path in zip(ly_paths, tc_paths):
+        lossyear, _, px_area = _read_bd(ly_path)
+        tc, _, _ = _read_bd(tc_path)
+        forest_mask = tc >= tree_threshold
+        for yr_code in range(1, 24):
+            yr_loss = (lossyear == yr_code) & forest_mask
+            totals_by_year[2000 + yr_code] += float(np.count_nonzero(yr_loss) * px_area)
 
-    forest_mask = tc >= tree_threshold
-    results = []
-    for yr_code in range(1, 24):
-        yr_loss = (lossyear == yr_code) & forest_mask
-        loss_km2 = float(np.count_nonzero(yr_loss) * px_area)
-        results.append({
-            "year": 2000 + yr_code,
-            "loss_km2": round(loss_km2, 4),
-        })
+    results = [
+        {"year": yr, "loss_km2": round(val, 4)}
+        for yr, val in sorted(totals_by_year.items())
+    ]
 
     elapsed = time.perf_counter() - t0
     print(f"  Local forest loss by year: {elapsed:.2f}s (vs ~180s on GEE)")
@@ -125,22 +141,28 @@ def compute_forest_loss_by_year_local(tree_threshold=30):
 def compute_water_stats_local():
     """Compute water area stats from JRC occurrence layer.
 
-    Classifies pixels by occurrence percentage:
+    Classifies valid occurrence pixels (0-100%; excludes JRC 255 nodata):
       permanent: >75%, seasonal: 25-75%, rare: <25% (but >0).
+    Sums across all matching BD tiles (e.g. 80E_30N + 90E_30N).
     Returns dict with permanent_km2, seasonal_km2, rare_km2.
     """
     t0 = time.perf_counter()
 
-    occ_path = _find_file("*occurrence*")
-    occ, _, px_area = _read_bd(occ_path)
+    occ_paths = _find_files("*occurrence*")
+    permanent_km2 = 0.0
+    seasonal_km2 = 0.0
+    rare_km2 = 0.0
 
-    permanent = occ > 75
-    seasonal = (occ >= 25) & (occ <= 75)
-    rare = (occ > 0) & (occ < 25)
+    for occ_path in occ_paths:
+        occ, _, px_area = _read_bd(occ_path)
+        # JRC occurrence encodes 255 as nodata; cap valid range at <= 100
+        permanent = (occ > 75) & (occ <= 100)
+        seasonal = (occ >= 25) & (occ <= 75)
+        rare = (occ > 0) & (occ < 25)
 
-    permanent_km2 = float(np.count_nonzero(permanent) * px_area)
-    seasonal_km2 = float(np.count_nonzero(seasonal) * px_area)
-    rare_km2 = float(np.count_nonzero(rare) * px_area)
+        permanent_km2 += float(np.count_nonzero(permanent) * px_area)
+        seasonal_km2 += float(np.count_nonzero(seasonal) * px_area)
+        rare_km2 += float(np.count_nonzero(rare) * px_area)
 
     elapsed = time.perf_counter() - t0
     print(f"  Local water stats: {elapsed:.2f}s (vs ~90s on GEE)")
@@ -179,7 +201,9 @@ def compute_rainfall_stats_local(year):
                 continue
 
         data, _, _ = _read_bd(path)
-        valid = data[data > 0]
+        # CHIRPS nodata is -9999; keep valid zero-rainfall (0 mm) dry-season pixels
+        # so dry months are not upwardly biased by zero-truncation.
+        valid = data[np.isfinite(data) & (data >= 0)]
         if valid.size == 0:
             continue
 
@@ -223,8 +247,9 @@ def compute_population_stats_local():
         pop_path = _find_file("*worldpop*")
     pop, _, px_area = _read_bd(pop_path)
 
-    # WorldPop uses nodata values (often -99999 or very negative)
-    valid = pop[pop > 0]
+    # WorldPop uses negative nodata values (-99999) outside country borders;
+    # keep >= 0 finite pixels inside Bangladesh so uninhabited land is not dropped.
+    valid = pop[np.isfinite(pop) & (pop >= 0)]
     total_pop = float(np.sum(valid))
     n_valid = valid.size
     total_area_km2 = n_valid * px_area

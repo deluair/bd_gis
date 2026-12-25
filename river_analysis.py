@@ -174,6 +174,8 @@ def compute_erosion_area(erosion_mask, region, scale=30):
 
 def compute_erosion_rate(erosion_mask, region, years_elapsed, scale=30):
     """Calculate erosion rate in hectares per year."""
+    if years_elapsed <= 0:
+        raise ValueError(f"years_elapsed must be positive, got {years_elapsed}")
     area_ha = compute_erosion_area(erosion_mask, region, scale)
     return area_ha.divide(years_elapsed)
 

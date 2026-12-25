@@ -24,11 +24,12 @@ def _seasonal_vv_composite(year, season, region):
     if season == "dry":
         start_m, end_m = cfg.DRY_SEASON
         start = ee.Date.fromYMD(year - 1, start_m, 1)
-        end = ee.Date.fromYMD(year, end_m, 28)
+        # Exclusive end = 1st of month after end_m (handles Feb 28/29 leap years)
+        end = ee.Date.fromYMD(year, end_m, 1).advance(1, "month")
     else:
         start_m, end_m = cfg.MONSOON_SEASON
         start = ee.Date.fromYMD(year, start_m, 1)
-        end = ee.Date.fromYMD(year, end_m, 30)
+        end = ee.Date.fromYMD(year, end_m, 1).advance(1, "month")
 
     col = (
         ee.ImageCollection(cfg.SENTINEL1_GRD["collection"])
@@ -62,7 +63,8 @@ def compute_sar_area_km2(mask, region, scale):
         maxPixels=cfg.MAX_PIXELS,
         bestEffort=True,
     )
-    return ee.Number(stats.get("water")).divide(1e6)
+    raw = stats.get("water")
+    return ee.Number(ee.Algorithms.If(raw, raw, 0)).divide(1e6)
 
 
 def get_annual_sar_flood(year, region=None):
@@ -75,7 +77,9 @@ def get_annual_sar_flood(year, region=None):
     seasonal = monsoon.And(dry.Not()).rename("water")
     dry_area = compute_sar_area_km2(dry, region, scale)
     monsoon_area = compute_sar_area_km2(monsoon, region, scale)
-    seasonal_area = monsoon_area.subtract(dry_area)
+    # Compute seasonal area directly from the seasonal mask so the statistic stays
+    # non-negative and geometrically consistent with seasonal_flood (|M \ D|).
+    seasonal_area = compute_sar_area_km2(seasonal, region, scale)
     return {
         "year": year,
         "dry_water": dry,

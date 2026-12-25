@@ -1,6 +1,9 @@
 """
 Extract HIES 2022 ground truth poverty data from the BBS Final Report.
-Source: hies_bd_2022_report.pdf (BBS, Dec 2023), Chapter 6 + Chapter 3-4.
+Source: HIES 2022 Final Report (BBS, published 2023-12-14), Chapter 6 + Chapter 3-4.
+Primary URL: https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bbs/2024/12/22b6e770f6a84cd9a48ff636ae506818.pdf
+Vintage freshness check (2026-12-25): verified as the newest published official HIES
+on bbs.gov.bd (no newer HIES edition released as of 2026-12-25).
 
 All values are manually extracted from official tables. No interpolation.
 """

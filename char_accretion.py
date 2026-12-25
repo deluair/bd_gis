@@ -122,6 +122,8 @@ def compute_accretion_timeseries(region, decades=None, scale=30):
     for i in range(len(decades) - 1):
         y1, y2 = decades[i], decades[i + 1]
         years_elapsed = y2 - y1
+        if years_elapsed <= 0:
+            raise ValueError(f"decades must be strictly increasing, got {y1} -> {y2}")
         area_km2 = compute_accretion_area(y1, y2, region, scale)
         rate = area_km2.divide(years_elapsed)
         timeseries.append({

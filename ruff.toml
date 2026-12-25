@@ -19,10 +19,6 @@ ignore = [
     # Unused loop variables are usually the key half of a .items() pair kept for
     # readability.
     "B007",
-    # 11 real unused locals remain, two of which are substantive (see
-    # docs/CODEBASE_LEDGER.md, open issues). Enabling this would force either a
-    # semantic change or a noqa sweep; both are tracked in the ledger instead.
-    "F841",
 ]
 
 [lint.per-file-ignores]

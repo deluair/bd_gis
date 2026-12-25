@@ -180,13 +180,16 @@ def compute_forest_stats(region, tree_threshold=30, scale=None):
     gain = gfc.select("gain")
 
     forest2000 = tree2000.gte(tree_threshold)
+    # Intersect loss with forest2000 so cumulative forest_loss_km2 conserves
+    # exactly with the sum of annual losses in compute_forest_loss_by_year().
+    forest_loss = loss.And(forest2000).rename("loss")
 
     # Areas in km2
     forest_area = forest2000.multiply(ee.Image.pixelArea()).reduceRegion(
         reducer=ee.Reducer.sum(), geometry=region,
         scale=scale, maxPixels=cfg.MAX_PIXELS, bestEffort=True,
     )
-    loss_area = loss.multiply(ee.Image.pixelArea()).reduceRegion(
+    loss_area = forest_loss.multiply(ee.Image.pixelArea()).reduceRegion(
         reducer=ee.Reducer.sum(), geometry=region,
         scale=scale, maxPixels=cfg.MAX_PIXELS, bestEffort=True,
     )
@@ -250,11 +253,12 @@ def compute_crop_health_index(composite, region):
     # Use MODIS composites for both current and baseline for valid anomaly detection.
     ndvi = compute_ndvi(composite)
 
-    # Long-term NDVI mean (2000-2020 from MODIS)
+    # Long-term NDVI mean (2000-2020 from MODIS, QA-masked)
     lt_ndvi = (
         ee.ImageCollection(cfg.MODIS_NDVI["collection"])
-        .filterDate("2000-01-01", "2020-12-31")
+        .filterDate("2000-01-01", "2021-01-01")
         .filterBounds(region)
+        .map(_mask_modis_vi_quality)
         .select(cfg.MODIS_NDVI["ndvi_band"])
         .mean()
         .multiply(cfg.MODIS_NDVI["scale_factor"])

@@ -15,7 +15,10 @@ HANSEN_BASE = (
     "https://storage.googleapis.com/earthenginepartners-hansen/"
     "GFC-2023-v1.11/Hansen_GFC-2023-v1.11_{layer}_{tile}.tif"
 )
-HANSEN_TILES = ["20N_090E", "30N_090E"]
+# Hansen 10x10 deg tiles are named by top-left (NW) corner:
+# 30N_080E covers 20N-30N, 80E-90E (western BD); 30N_090E covers 20N-30N, 90E-100E (eastern BD).
+# (20N_090E covers 10N-20N over the Bay of Bengal and misses Bangladesh entirely.)
+HANSEN_TILES = ["30N_080E", "30N_090E"]
 HANSEN_LAYERS = ["treecover2000", "lossyear", "gain"]
 HANSEN_FILES = []
 for layer in HANSEN_LAYERS:
@@ -29,7 +32,8 @@ JRC_BASE = (
     "https://storage.googleapis.com/global-surface-water/"
     "downloads2021/occurrence/occurrence_{tile}v1_4_2021.tif"
 )
-JRC_TILES = ["80E_30N", "90E_30N", "90E_20N"]
+# JRC 10x10 deg tiles are named by top-left (NW) corner: 20N-30N, 80E-100E covers all of BD.
+JRC_TILES = ["80E_30N", "90E_30N"]
 JRC_FILES = []
 for tile in JRC_TILES:
     fname = f"occurrence_{tile}v1_4_2021.tif"
@@ -61,8 +65,9 @@ GHSL_BASE = (
     "GHS_BUILT_S_GLOBE_R2023A/GHS_BUILT_S_E2020_GLOBE_R2023A_4326_3ss/"
     "V1-0/tiles/GHS_BUILT_S_E2020_GLOBE_R2023A_4326_3ss_V1_0_{tile}.zip"
 )
-# BD at ~88-93E, 20.5-26.7N falls in row 4 (30N-10N), columns 27 (80-90E) and 28 (90-100E)
-GHSL_TILES = ["R4_C27", "R4_C28"]
+# GHSL R2023A 4326 10x10 deg grid starts at 90N (R1=80-90N ... R7=20-30N) and 180W (C27=80-90E, C28=90-100E).
+# Bangladesh (20.5-26.7N, 88.0-92.7E) lies in row R7, columns C27 and C28.
+GHSL_TILES = ["R7_C27", "R7_C28"]
 GHSL_FILES = []
 for tile in GHSL_TILES:
     fname = f"GHS_BUILT_S_E2020_GLOBE_R2023A_4326_3ss_V1_0_{tile}.zip"

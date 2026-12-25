@@ -41,10 +41,13 @@ def compute_water_occurrence(start_year, end_year, region=None, scale=30):
             composite = make_composite(col)
             # Use fixed thresholds to avoid Otsu failures on sparse data
             water = classify_water(composite, region=region, method="fixed")
-            # Mask result if collection was empty (server-side guard)
+            # Mask result if collection was empty (server-side guard).
+            # Track per-pixel valid observations via water.mask() so cloud-masked
+            # pixels are excluded from obs_count rather than diluting occurrence.
             water_masked = water.updateMask(ee.Image.constant(has_images))
-            water_sum = water_sum.add(water_masked.unmask(0))
-            obs_count = obs_count.add(ee.Image.constant(1).updateMask(ee.Image.constant(has_images)).unmask(0))
+            valid_px = water_masked.mask().toFloat()
+            water_sum = water_sum.add(water_masked.toFloat().unmask(0))
+            obs_count = obs_count.add(valid_px.unmask(0))
             valid_years += 1
         except Exception as e:
             print(f"  Water occurrence {year} skipped: {e}")
@@ -57,7 +60,8 @@ def compute_water_occurrence(start_year, end_year, region=None, scale=30):
         # Return zeros if no valid years found
         return ee.Image.constant(0).toFloat().rename("water_occurrence").clip(region)
 
-    occurrence = water_sum.divide(obs_count).rename("water_occurrence")
+    # Guard against 0/0 at persistently masked pixels
+    occurrence = water_sum.divide(obs_count.max(1)).updateMask(obs_count.gt(0)).rename("water_occurrence")
     return occurrence.clip(region)
 
 
@@ -269,5 +273,6 @@ def compute_area_stats(persistence_image, region, scale=None):
             maxPixels=cfg.MAX_PIXELS,
             bestEffort=True,
         )
-        stats[label] = ee.Number(area.get("water_persistence")).divide(1e6)
+        raw = area.get("water_persistence")
+        stats[label] = ee.Number(ee.Algorithms.If(raw, raw, 0)).divide(1e6)
     return stats

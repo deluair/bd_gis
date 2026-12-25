@@ -32,7 +32,7 @@ def get_chirps_annual(year, region):
     """Get CHIRPS total annual precipitation (mm)."""
     col = (
         ee.ImageCollection(cfg.CHIRPS["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
         .select(cfg.CHIRPS["band"])
     )
@@ -83,7 +83,7 @@ def compute_monsoon_rainfall(year, region, scale=None):
         scale = cfg.CHIRPS["scale"]
     col = (
         ee.ImageCollection(cfg.CHIRPS["collection"])
-        .filterDate(f"{year}-06-01", f"{year}-09-30")
+        .filterDate(f"{year}-06-01", f"{year}-10-01")
         .filterBounds(region)
         .select(cfg.CHIRPS["band"])
     )
@@ -138,7 +138,7 @@ def get_lst_annual(year, region, time_of_day="day"):
     qc_mask_fn = _mask_lst_quality if time_of_day == "day" else _mask_lst_quality_night
     col = (
         ee.ImageCollection(cfg.MODIS_LST["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
         .map(qc_mask_fn)
         .select(band)
@@ -213,14 +213,24 @@ def compute_uhi_effect(year, city_name, buffer_urban=5000, buffer_rural=25000, s
         scale=scale, maxPixels=cfg.MAX_PIXELS, bestEffort=True,
     )
 
+    urban_val = urban_temp.get("lst_celsius")
+    rural_val = rural_temp.get("lst_celsius")
+    uhi_val = ee.Algorithms.If(
+        ee.Algorithms.IsEqual(urban_val, None),
+        None,
+        ee.Algorithms.If(
+            ee.Algorithms.IsEqual(rural_val, None),
+            None,
+            ee.Number(urban_val).subtract(ee.Number(rural_val)),
+        ),
+    )
+
     return {
         "city": city_name,
         "year": year,
-        "urban_lst_c": urban_temp.get("lst_celsius"),
-        "rural_lst_c": rural_temp.get("lst_celsius"),
-        "uhi_intensity_c": ee.Number(urban_temp.get("lst_celsius")).subtract(
-            ee.Number(rural_temp.get("lst_celsius"))
-        ),
+        "urban_lst_c": urban_val,
+        "rural_lst_c": rural_val,
+        "uhi_intensity_c": uhi_val,
     }
 
 
@@ -228,9 +238,9 @@ def compute_seasonal_temperature(year, region, scale=1000):
     """Compute seasonal mean LST for a given year."""
     seasons = {
         "winter": (f"{year}-01-01", f"{year}-03-01"),
-        "pre_monsoon": (f"{year}-03-01", f"{year}-05-31"),
-        "monsoon": (f"{year}-06-01", f"{year}-09-30"),
-        "post_monsoon": (f"{year}-10-01", f"{year}-12-31"),
+        "pre_monsoon": (f"{year}-03-01", f"{year}-06-01"),
+        "monsoon": (f"{year}-06-01", f"{year}-10-01"),
+        "post_monsoon": (f"{year}-10-01", f"{year + 1}-01-01"),
     }
     results = {"year": year}
     for season, (start, end) in seasons.items():
@@ -314,12 +324,15 @@ def compute_drought_severity(year, region, scale=None, ref_start=1985, ref_end=2
             lt_lst_mean = lt_lst_col.mean().rename("lst_celsius")
             lt_lst_std = lt_lst_col.reduce(ee.Reducer.stdDev()).rename("lst_celsius")
             lt_lst_std = lt_lst_std.max(0.5)  # avoid division by zero
-            temp_anomaly = lst.subtract(lt_lst_mean).divide(lt_lst_std).multiply(-1).rename("temp_norm")
+            # Clamp symmetrically to [-2, 2] to match precip_norm weighting
+            temp_anomaly = (
+                lst.subtract(lt_lst_mean).divide(lt_lst_std).multiply(-1).clamp(-2, 2).rename("temp_norm")
+            )
         else:
             # Fallback: rough normalization
             lt_lst = (
                 ee.ImageCollection(cfg.MODIS_LST["collection"])
-                .filterDate(f"{lst_ref_start}-01-01", f"{ref_end}-12-31")
+                .filterDate(f"{lst_ref_start}-01-01", f"{ref_end + 1}-01-01")
                 .filterBounds(region)
                 .map(_mask_lst_quality)
                 .select(cfg.MODIS_LST["day_band"])
@@ -333,6 +346,7 @@ def compute_drought_severity(year, region, scale=None, ref_start=1985, ref_end=2
                 lst.subtract(lt_lst)
                 .divide(cfg.DROUGHT_TEMP_ANOMALY_SCALE_C)
                 .multiply(-1)
+                .clamp(-2, 2)
                 .rename("temp_norm")
             )
 

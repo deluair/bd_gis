@@ -12,9 +12,9 @@ python run_pipeline.py --scope sylhet --full        # Scoped to Sylhet
 python run_pipeline.py --nightlights                # Single extended module
 
 pip install -r requirements-dev.txt                 # adds pytest + ruff
-bash scripts/verify.sh                              # lint + syntax + 50 offline tests + privacy/link scans
-pytest -q                                           # 50 tests, no GEE credentials needed
-ruff check .                                        # config in ruff.toml
+bash scripts/verify.sh                              # lint + syntax + 63 offline tests + privacy/link scans
+pytest -q                                           # 63 tests, no GEE credentials needed
+ruff check .                                        # config in ruff.toml (incl. F841)
 ```
 
 **Module flags:** `--rivers | --floods | --sar | --changes | --haors | --chars | --groundwater | --nightlights | --urbanization | --vegetation | --landcover | --airquality | --climate | --soil | --crops | --aquaculture | --coastal | --cyclones | --slums | --infrastructure | --transport | --kilns | --poverty | --health | --energy | --alerts | --timelapse`
@@ -79,8 +79,9 @@ download_local.py       # Fetch satellite products for local computation
 local_compute.py        # Analysis over downloaded rasters
 local_landcover.py      # LULC classification from downloaded GeoTIFFs
 
-# ── Survey & ground truth (no GEE; input files not in repo) ──
-hies_ground_truth.py    # HIES 2022 division poverty headcount (BBS, Dec 2023)
+# ── Survey, ground truth & benchmarks (no GEE; raw survey files not in repo) ──
+bd_benchmarks.py        # Verified Dec 25, 2026 primary official benchmarks (BBS/ECS/DoE/BPDB/WDI/WHO/UNHCR/CPA/BBA/FFWC/BMD)
+hies_ground_truth.py    # HIES 2022 division poverty headcount (BBS, Dec 2023; confirmed newest vintage 2026-12-25)
 hies_food_nutrition.py  # HIES 2022 food consumption, calories, expenditure
 dhs_health.py           # DHS child health/nutrition indicators by division
 dhs_wealth.py           # DHS wealth index from household recode (fixed-width .DAT)
@@ -94,7 +95,7 @@ validation/run.py       # validate_indicator orchestrator + CLI
 validation/reference.py # Ground-truth loaders (HIES + generic CSV)
 validation/calibrate.py # Continuous + categorical agreement statistics
 validation/card.py      # Validation card schema, writer, reader
-tests/                  # 50 pytest tests (validation, config, survey, regressions), no GEE needed
+tests/                  # 63 pytest tests (validation, invariants, config, survey, benchmarks, regressions), no GEE needed
 
 # ── Reports ──
 generate_report_maps.py # Static publication-quality maps (PNG, 200 DPI; lazy GEE init)

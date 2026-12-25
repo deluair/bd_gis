@@ -1073,12 +1073,12 @@ def run_poverty():
         except Exception as e:
             print(f"  Export division stats skipped: {e}")
 
-    # Export poverty change
+    # Export poverty change (within-sensor VIIRS 2014-2020)
     if results.get("poverty_change"):
         try:
             export_to_drive(
                 results["poverty_change"].toFloat(),
-                "poverty_change_2012_2020", region=region,
+                "poverty_change_2014_2020", region=region,
             )
         except Exception as e:
             print(f"  Export poverty change skipped: {e}")
@@ -1382,19 +1382,19 @@ def run_slums():
             })
         export_csv(known_resolved, "known_slum_areas.csv", "slums")
 
-    # Export slum growth
+    # Export slum growth (within-sensor VIIRS 2015-2020)
     if results.get("slum_growth"):
         sg = results["slum_growth"]
         export_csv([{
             "period": sg.get("period", ""),
             "new_slum_km2": _resolve_ee(sg.get("new_slum_km2")),
             "cleared_slum_km2": _resolve_ee(sg.get("cleared_slum_km2")),
-        }], "slum_growth_2010_2020.csv", "slums")
+        }], "slum_growth_2015_2020.csv", "slums")
         if sg.get("new_slum_mask"):
             try:
                 export_to_drive(
                     sg["new_slum_mask"].toFloat(),
-                    "new_slum_areas_2010_2020", region=region,
+                    "new_slum_areas_2015_2020", region=region,
                 )
             except Exception as e:
                 print(f"  Export slum growth map skipped: {e}")
@@ -2144,6 +2144,7 @@ def run_groundwater():
                     "lat": stats.get("lat"),
                     "lon": stats.get("lon"),
                     "mean_slope_cm_per_month": _resolve_ee(stats.get("mean_slope_cm_per_month")),
+                    "mean_slope_cm_per_year": _resolve_ee(stats.get("mean_slope_cm_per_year")),
                     "min_slope_cm_per_month": _resolve_ee(stats.get("min_slope_cm_per_month")),
                     "depleting_area_m2": _resolve_ee(stats.get("depleting_area_m2")),
                 })

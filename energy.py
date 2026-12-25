@@ -26,8 +26,8 @@ def compute_solar_irradiance(year, region, scale=10000):
         .select(cfg.SOLAR_RADIATION["band"])
     )
     # ERA5 monthly sums are in J/m2. Convert to mean W/m2.
-    # Average seconds per month = 365.25 * 24 * 3600 / 12 ~ 2.628e6
-    SECONDS_PER_MONTH = 2.628e6
+    # Exact average seconds per month = 365.25 * 24 * 3600 / 12 = 2,629,800 s
+    SECONDS_PER_MONTH = 365.25 * 24 * 3600 / 12
     annual_mean = col.mean().divide(SECONDS_PER_MONTH).clip(region).rename("solar_irradiance_wm2")
     return annual_mean
 
@@ -148,7 +148,9 @@ def estimate_biomass(year, region, scale=1000):
     """
     from vegetation import get_modis_ndvi_annual
     ndvi = get_modis_ndvi_annual(year, region)
-    biomass = ndvi.pow(2).multiply(100).rename("biomass_proxy")
+    # Clamp NDVI >= 0 before squaring so negative-NDVI water/cloud pixels do not
+    # produce spurious positive biomass values.
+    biomass = ndvi.max(0).pow(2).multiply(100).rename("biomass_proxy")
     return biomass
 
 
@@ -207,13 +209,15 @@ def compute_energy_poverty(year, region, scale=1000):
     except Exception:
         return None
 
-    # Energy poor = population * (1 - access)
+    # Energy poor = population * (1 - access).
+    # Reduce WorldPop (people per 100m pixel) at native 100m scale so summing at
+    # 1000m does not undercount population by ~100x.
     energy_deficit = ee.Image.constant(1).subtract(access)
     energy_poor = pop.multiply(energy_deficit).rename("energy_poor_pop")
 
     stats = energy_poor.reduceRegion(
         reducer=ee.Reducer.sum(),
-        geometry=region, scale=scale,
+        geometry=region, scale=cfg.WORLDPOP["scale"],
         maxPixels=cfg.MAX_PIXELS, bestEffort=True,
     )
     return {

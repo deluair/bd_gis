@@ -63,19 +63,19 @@ def detect_rice_paddy(year, season, region):
 
     if season == "aman":
         # Transplanting: Jul-Aug (flooded), Peak: Sep-Oct, Harvest: Nov-Dec
-        flood_start, flood_end = f"{year}-07-01", f"{year}-08-31"
-        peak_start, peak_end = f"{year}-09-01", f"{year}-10-31"
-        harvest_start, harvest_end = f"{year}-11-01", f"{year}-12-31"
+        flood_start, flood_end = f"{year}-07-01", f"{year}-09-01"
+        peak_start, peak_end = f"{year}-09-01", f"{year}-11-01"
+        harvest_start, harvest_end = f"{year}-11-01", f"{year + 1}-01-01"
     elif season == "boro":
-        # Transplanting: Jan-Feb (flooded), Peak: Mar-Apr, Harvest: Apr-May
-        flood_start, flood_end = f"{year}-01-01", f"{year}-02-28"
-        peak_start, peak_end = f"{year}-03-01", f"{year}-04-15"
-        harvest_start, harvest_end = f"{year}-04-15", f"{year}-05-31"
+        # Transplanting: Jan-Feb (flooded), Peak: Mar-Apr, Harvest: mid-Apr to May
+        flood_start, flood_end = f"{year}-01-01", f"{year}-03-01"
+        peak_start, peak_end = f"{year}-03-01", f"{year}-04-16"
+        harvest_start, harvest_end = f"{year}-04-16", f"{year}-06-01"
     elif season == "aus":
-        # Transplanting: Apr-May, Peak: Jun-Jul, Harvest: Jul-Aug
-        flood_start, flood_end = f"{year}-04-01", f"{year}-05-31"
-        peak_start, peak_end = f"{year}-06-01", f"{year}-07-15"
-        harvest_start, harvest_end = f"{year}-07-15", f"{year}-08-31"
+        # Transplanting: Apr-May, Peak: Jun-mid Jul, Harvest: mid-Jul to Aug
+        flood_start, flood_end = f"{year}-04-01", f"{year}-06-01"
+        peak_start, peak_end = f"{year}-06-01", f"{year}-07-16"
+        harvest_start, harvest_end = f"{year}-07-16", f"{year}-09-01"
     else:
         raise ValueError(f"Unknown rice season: {season}")
 
@@ -107,9 +107,21 @@ def detect_rice_paddy(year, season, region):
     ndvi_peak = compute_ndvi(peak_comp)
     vegetated = ndvi_peak.gt(0.4)
 
-    # Rice = flooded during transplanting AND vegetated during peak
-    rice = flooded.And(vegetated).rename("rice_paddy")
-    return rice
+    # Harvest / senescence check (Xiao et al. 2005/2006): confirm post-peak NDVI
+    # decline (> 0.05) to exclude perennial evergreen trees/orchards. Falls back
+    # gracefully if the harvest window has no cloud-free imagery.
+    rice = flooded.And(vegetated)
+    try:
+        harvest_col = get_landsat_collection(harvest_start, harvest_end, region)
+        if harvest_col.size().getInfo() > 0:
+            harvest_comp = make_composite(harvest_col)
+            ndvi_harvest = compute_ndvi(harvest_comp)
+            senesced = ndvi_peak.subtract(ndvi_harvest).gt(0.05)
+            rice = rice.And(senesced)
+    except Exception as e:
+        print(f"  WARNING: harvest senescence check skipped for {season} {year}: {e}")
+
+    return rice.rename("rice_paddy")
 
 
 def compute_rice_area(year, season, region, scale=30):
@@ -176,27 +188,16 @@ def classify_crop_types(year, region):
     # Other crops = cropland but not rice
     other_crops = cropland.And(rice_any.Not()).rename("other_crops")
 
-    # Classify into:
-    # 1=aman, 2=boro, 3=aman+boro, 4=aus, 5=aus+aman, 6=aus+boro, 7=other_crops, 0=non_crop
-    classified = ee.Image.constant(0).rename("crop_type")
+    # Encode all 8 disjoint combinations via 3-bit seasonal bitmask (aman=1, boro=2, aus=4):
+    #   0=Non-crop, 1=Aman, 2=Boro, 3=Aman+Boro, 4=Aus, 5=Aus+Aman,
+    #   6=Aus+Boro, 7=Aus+Aman+Boro (triple-cropped), 8=Other Crops
+    # Bitmask encoding avoids precedence overwrites between double/triple crops.
+    aman_bit = aman_rice.unmask(0).gt(0).toInt() if aman_rice is not None else ee.Image.constant(0).toInt()
+    boro_bit = boro_rice.unmask(0).gt(0).toInt().multiply(2) if boro_rice is not None else ee.Image.constant(0).toInt()
+    aus_bit = aus_rice.unmask(0).gt(0).toInt().multiply(4) if aus_rice is not None else ee.Image.constant(0).toInt()
 
-    has_aman = aman_rice is not None
-    has_boro = boro_rice is not None
-    has_aus = aus_rice is not None
-
-    if has_aman:
-        classified = classified.where(aman_rice, 1)
-    if has_boro:
-        classified = classified.where(boro_rice, 2)
-    if has_aman and has_boro:
-        classified = classified.where(aman_rice.And(boro_rice), 3)
-    if has_aus:
-        classified = classified.where(aus_rice, 4)
-    if has_aus and has_aman:
-        classified = classified.where(aus_rice.And(aman_rice), 5)
-    if has_aus and has_boro:
-        classified = classified.where(aus_rice.And(boro_rice), 6)
-    classified = classified.where(other_crops, 7)
+    classified = aman_bit.add(boro_bit).add(aus_bit).rename("crop_type")
+    classified = classified.where(other_crops, 8)
 
     return {
         "crop_type": classified,
@@ -213,9 +214,11 @@ def compute_crop_area_stats(year, region, scale=100):
         return None
 
     classified = result["crop_type"]
-    classes = {0: "Non-crop", 1: "Aman Rice", 2: "Boro Rice",
-               3: "Aman+Boro Rice", 4: "Aus Rice", 5: "Aus+Aman Rice",
-               6: "Aus+Boro Rice", 7: "Other Crops"}
+    classes = {
+        0: "Non-crop", 1: "Aman Rice", 2: "Boro Rice", 3: "Aman+Boro Rice",
+        4: "Aus Rice", 5: "Aus+Aman Rice", 6: "Aus+Boro Rice",
+        7: "Aus+Aman+Boro Rice", 8: "Other Crops",
+    }
     stats = []
     for val, name in classes.items():
         mask = classified.eq(val)
@@ -246,6 +249,8 @@ def compute_crop_ndvi_profile(year, region, scale=1000):
     except Exception:
         cropland = None
 
+    from vegetation import _mask_modis_vi_quality
+
     profile = []
     for month in range(1, 13):
         end_month = month + 1 if month < 12 else 1
@@ -255,6 +260,7 @@ def compute_crop_ndvi_profile(year, region, scale=1000):
                 ee.ImageCollection(cfg.MODIS_NDVI["collection"])
                 .filterDate(f"{year}-{month:02d}-01", f"{end_year}-{end_month:02d}-01")
                 .filterBounds(region)
+                .map(_mask_modis_vi_quality)
                 .select(cfg.MODIS_NDVI["ndvi_band"])
             )
             ndvi = col.mean().multiply(cfg.MODIS_NDVI["scale_factor"]).clip(region)
@@ -279,19 +285,22 @@ def compute_yield_proxy(year, season, region, scale=1000):
     Compute crop yield proxy using peak-season integrated NDVI.
     Higher cumulative NDVI during growing season correlates with higher yields.
     """
+    from vegetation import _mask_modis_vi_quality
+
     if season == "aman":
-        start, end = f"{year}-08-01", f"{year}-11-30"
+        start, end = f"{year}-08-01", f"{year}-12-01"
     elif season == "boro":
-        start, end = f"{year}-02-01", f"{year}-05-15"
+        start, end = f"{year}-02-01", f"{year}-05-16"
     elif season == "aus":
-        start, end = f"{year}-04-01", f"{year}-08-31"
+        start, end = f"{year}-04-01", f"{year}-09-01"
     else:
-        start, end = f"{year}-01-01", f"{year}-12-31"
+        start, end = f"{year}-01-01", f"{year + 1}-01-01"
 
     col = (
         ee.ImageCollection(cfg.MODIS_NDVI["collection"])
         .filterDate(start, end)
         .filterBounds(region)
+        .map(_mask_modis_vi_quality)
         .select(cfg.MODIS_NDVI["ndvi_band"])
     )
     # Sum of NDVI values = proxy for cumulative biomass production
@@ -317,11 +326,14 @@ def compute_crop_stress(year, region, scale=1000):
     Detect crop stress using NDVI anomaly during peak growing season.
     Compares current year to long-term mean (2000-2020).
     """
-    # Current year peak NDVI (aman season: Aug-Oct)
+    from vegetation import _mask_modis_vi_quality
+
+    # Current year peak NDVI (aman season: Aug-Oct, QA-masked)
     current = (
         ee.ImageCollection(cfg.MODIS_NDVI["collection"])
-        .filterDate(f"{year}-08-01", f"{year}-10-31")
+        .filterDate(f"{year}-08-01", f"{year}-11-01")
         .filterBounds(region)
+        .map(_mask_modis_vi_quality)
         .select(cfg.MODIS_NDVI["ndvi_band"])
         .mean()
         .multiply(cfg.MODIS_NDVI["scale_factor"])
@@ -334,8 +346,9 @@ def compute_crop_stress(year, region, scale=1000):
     for y in baseline_years:
         img = (
             ee.ImageCollection(cfg.MODIS_NDVI["collection"])
-            .filterDate(f"{y}-08-01", f"{y}-10-31")
+            .filterDate(f"{y}-08-01", f"{y}-11-01")
             .filterBounds(region)
+            .map(_mask_modis_vi_quality)
             .select(cfg.MODIS_NDVI["ndvi_band"])
             .mean()
         )
@@ -359,6 +372,8 @@ def compute_cropping_intensity(year, region, scale=250):
     Uses NDVI peak counting: each NDVI rise-fall cycle = one crop cycle.
     Simplified: count months with NDVI > 0.4 threshold.
     """
+    from vegetation import _mask_modis_vi_quality
+
     high_ndvi_months = ee.Image.constant(0).rename("intensity")
     for month in range(1, 13):
         end_month = month + 1 if month < 12 else 1
@@ -368,6 +383,7 @@ def compute_cropping_intensity(year, region, scale=250):
                 ee.ImageCollection(cfg.MODIS_NDVI["collection"])
                 .filterDate(f"{year}-{month:02d}-01", f"{end_year}-{end_month:02d}-01")
                 .filterBounds(region)
+                .map(_mask_modis_vi_quality)
                 .select(cfg.MODIS_NDVI["ndvi_band"])
                 .mean()
                 .multiply(cfg.MODIS_NDVI["scale_factor"])

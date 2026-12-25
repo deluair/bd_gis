@@ -77,8 +77,9 @@ def process(ipums_path=None, output_dir=None):
             a["geolev1"] = row.get("GEOLEV1", "")
 
             wt = parse_float(row.get("PERWT", 1))
-            age = parse_int(row.get("AGE", 0))
+            age = parse_int(row.get("AGE", -1), -1)
             sex = parse_int(row.get("SEX", 0))
+            valid_age = 0 <= age <= 120  # excludes IPUMS unknown age code 999
 
             a["pop_weighted"] += wt
             if sex == 1:
@@ -86,39 +87,42 @@ def process(ipums_path=None, output_dir=None):
             elif sex == 2:
                 a["female"] += wt
 
-            # Age groups
-            if age < 15:
-                a["age_0_14"] += wt
-            elif age < 65:
-                a["age_15_64"] += wt
-            else:
-                a["age_65p"] += wt
+            # Age groups and 5-year pyramid bins (valid ages only)
+            if valid_age:
+                if age < 15:
+                    a["age_0_14"] += wt
+                elif age < 65:
+                    a["age_15_64"] += wt
+                else:
+                    a["age_65p"] += wt
 
-            # 5-year bins
-            bin_start = (age // 5) * 5
-            bin_label = f"{bin_start}-{bin_start+4}" if bin_start < 80 else "80+"
-            a["age_bins"][bin_label] += wt
+                bin_start = (age // 5) * 5
+                bin_label = f"{bin_start}-{bin_start+4}" if bin_start < 80 else "80+"
+                a["age_bins"][bin_label] += wt
 
-            # Literacy (age 15+)
-            if age >= 15:
+            # Literacy (age 15+, exclude NIU=0 and Unknown=9 from denominator)
+            if valid_age and age >= 15:
                 lit = parse_int(row.get("LIT", 0))
-                a["literate_total"] += wt
-                if lit == 2:  # literate
-                    a["literate"] += wt
+                if lit in (1, 2):
+                    a["literate_total"] += wt
+                    if lit == 2:  # literate
+                        a["literate"] += wt
 
-            # School attendance (age 6-17)
-            if 6 <= age <= 17:
-                a["school_age"] += wt
+            # School attendance (age 6-17, valid responses 1=no, 2=yes only)
+            if valid_age and 6 <= age <= 17:
                 school = parse_int(row.get("SCHOOL", 0))
-                if school == 2:  # attending
-                    a["in_school"] += wt
+                if school in (1, 2):
+                    a["school_age"] += wt
+                    if school == 2:  # attending
+                        a["in_school"] += wt
 
-            # Employment (age 15-64)
-            if 15 <= age <= 64:
-                a["working_age"] += wt
+            # Employment (age 15-64, valid responses 1=employed, 2=unemployed, 3=inactive)
+            if valid_age and 15 <= age <= 64:
                 empstat = parse_int(row.get("EMPSTAT", 0))
-                if empstat == 1:  # employed
-                    a["employed"] += wt
+                if empstat in (1, 2, 3):
+                    a["working_age"] += wt
+                    if empstat == 1:  # employed
+                        a["employed"] += wt
 
             # Disability
             disabled = parse_int(row.get("DISABLED", 0))
@@ -135,24 +139,33 @@ def process(ipums_path=None, output_dir=None):
             if urban == 2:  # urban
                 a["urban_wt"] += wt
 
-            # Marital status (age 15+)
-            if age >= 15:
+            # Marital status (age 15+, valid harmonized codes 1..4)
+            if valid_age and age >= 15:
                 marst = parse_int(row.get("MARST", 0))
-                a["marst_total"] += wt
-                if marst == 2:  # married/in union
-                    a["married"] += wt
+                if marst in (1, 2, 3, 4):
+                    a["marst_total"] += wt
+                    if marst == 2:  # married/in union
+                        a["married"] += wt
 
             # Years of schooling
             yrschool = parse_int(row.get("YRSCHOOL", 99))
-            if 0 <= yrschool <= 30 and age >= 15:
+            if valid_age and 0 <= yrschool <= 30 and age >= 15:
                 a["mean_yrschool"] += yrschool * wt
                 a["yrschool_count"] += wt
 
-            # Family size (from first person in HH only, but we approximate with per-person)
+            # Family size: correct person-level inspection-paradox size bias.
+            # If PERNUM is present, accumulate household head (PERNUM == 1) only;
+            # otherwise apply Horvitz-Thompson 1/FAMSIZE inverse-size weighting.
             famsize = parse_int(row.get("FAMSIZE", 0))
             if famsize > 0:
-                a["mean_famsize"] += famsize * wt
-                a["famsize_count"] += wt
+                if "PERNUM" in row and row["PERNUM"] != "":
+                    if parse_int(row["PERNUM"], 0) == 1:
+                        a["mean_famsize"] += famsize * wt
+                        a["famsize_count"] += wt
+                else:
+                    hh_equiv_wt = wt / famsize
+                    a["mean_famsize"] += famsize * hh_equiv_wt
+                    a["famsize_count"] += hh_equiv_wt
 
     print(f"  Total: {n:,} rows, {len(acc)} district-year cells")
 

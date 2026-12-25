@@ -1,6 +1,7 @@
 """Ground-truth reference loaders. Each returns {spatial_unit_name: value}."""
 import csv as _csv
 
+from bd_benchmarks import load_ecs_division_voters
 from hies_ground_truth import HIES_HCR_BY_DIVISION
 
 
@@ -23,12 +24,18 @@ def load_csv_reference(path, unit_col, value_col):
     return out
 
 
-# loader name -> callable, looked up by registry.INDICATORS[...]["reference"].
-# Earth Engine loaders live in reference_ee (imported lazily-safe: import does not
-# init GEE, only calling the loader does).
-from validation import reference_ee  # noqa: E402
+def load_jrc_division_water(year=2020, season_months=(7, 8, 9)):
+    """Lazy wrapper around validation.reference_ee.load_jrc_division_water.
+
+    Deferring the `ee` import lets pure-Python reference loaders and offline
+    tests run cleanly even when earthengine-api is not installed.
+    """
+    from validation import reference_ee
+    return reference_ee.load_jrc_division_water(year=year, season_months=season_months)
+
 
 LOADERS = {
     "hies_division_hcr": load_hies_division_hcr,
-    "jrc_division_water": reference_ee.load_jrc_division_water,
+    "ecs_division_voters": load_ecs_division_voters,
+    "jrc_division_water": load_jrc_division_water,
 }

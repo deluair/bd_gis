@@ -96,11 +96,11 @@ def compute_accessibility_index(region, year=2020, scale=1000):
     lights = _get_viirs(year, region)
     light_norm = lights.unitScale(0, 50).clamp(0, 1)
 
-    # Population density (WorldPop, capped at 2020)
+    # Population density (WorldPop: people per 100m pixel; 0-250 ~ 0-25,000/km2)
     pop = _get_worldpop(year, region)
-    pop_norm = pop.unitScale(0, 5000).clamp(0, 1)
+    pop_norm = pop.unitScale(0, 250).clamp(0, 1)
 
-    # Distance to nearest urban pixel from GHSL SMOD
+    # Distance to nearest urban pixel from GHSL SMOD (reprojected to metric UTM 46N)
     smod_year = _snap_smod_year(year)
     smod = (
         ee.ImageCollection(cfg.GHSL_SMOD["collection"])
@@ -109,11 +109,11 @@ def compute_accessibility_index(region, year=2020, scale=1000):
         .select(cfg.GHSL_SMOD["band"])
         .clip(region)
     )
-    urban_mask = smod.gte(22)
+    urban_mask = smod.gte(22).reproject(crs="EPSG:32646", scale=scale)
     dist_to_urban = (
         urban_mask.fastDistanceTransform()
         .sqrt()
-        .multiply(scale)   # pixels to meters
+        .multiply(scale)   # pixels to meters at projected metric scale
         .rename("dist_to_urban_m")
     )
     dist_norm = dist_to_urban.unitScale(0, 100000).clamp(0, 1)
@@ -151,7 +151,7 @@ def detect_underserved_areas(region, year=2020, scale=1000):
     darkness = ee.Image.constant(1).subtract(light_norm)  # high = dark
 
     pop = _get_worldpop(year, region)
-    pop_norm = pop.unitScale(0, 5000).clamp(0, 1)
+    pop_norm = pop.unitScale(0, 250).clamp(0, 1)
 
     # Underserved score = population need * darkness
     underserved_index = pop_norm.multiply(darkness).clamp(0, 1).rename("underserved_index")
@@ -167,11 +167,12 @@ def detect_underserved_areas(region, year=2020, scale=1000):
     thresh_val = ee.Number(threshold.get("underserved_index_p60"))
     underserved_mask = underserved_index.gte(thresh_val).rename("underserved")
 
-    # Population at risk (sum of population in underserved pixels)
+    # Population at risk: sum WorldPop at its native 100m resolution (reducing
+    # people-per-100m-pixel at scale=1000 would undercount by ~100x).
     pop_at_risk = pop.updateMask(underserved_mask).reduceRegion(
         reducer=ee.Reducer.sum(),
         geometry=region,
-        scale=scale,
+        scale=cfg.WORLDPOP["scale"],
         maxPixels=cfg.MAX_PIXELS,
         bestEffort=True,
     )
@@ -254,8 +255,9 @@ def compute_market_access(region, year=2020, scale=1000):
         .rename("light_gradient")
     )
 
-    # Market access: inverse distance to bright pixels (nightlights > threshold)
-    bright_mask = lights.gt(5)
+    # Market access: inverse distance to bright pixels (reprojected to metric UTM 46N
+    # so pixel-space fastDistanceTransform * scale is genuinely in meters, not ~463m VIIRS pixels)
+    bright_mask = lights.gt(5).reproject(crs="EPSG:32646", scale=scale)
     dist_to_market = (
         bright_mask.fastDistanceTransform()
         .sqrt()

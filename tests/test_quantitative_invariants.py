@@ -1,0 +1,399 @@
+"""Quantitative invariant, statistical, benchmark, and bug-regression tests.
+
+All tests run completely offline without Earth Engine credentials or network access.
+"""
+import csv
+import gzip
+import importlib
+import math
+import sys
+import types
+import zipfile
+
+import numpy as np
+import pytest
+
+import bd_benchmarks
+import brick_kiln
+import calibrate_poverty
+import change_alerts
+import dhs_health
+import download_local
+import groundwater
+import ipums_demographics
+import ipums_poverty
+import poverty
+import river_analysis
+import slum_mapping
+from validation import calibrate, reference, registry
+
+
+def _import_local_compute_offline(monkeypatch):
+    """Import local_compute even in minimal test envs without rasterio installed."""
+    if "rasterio" not in sys.modules:
+        try:
+            importlib.import_module("rasterio")
+        except ImportError:
+            rio = types.ModuleType("rasterio")
+            rio_win = types.ModuleType("rasterio.windows")
+            rio_win.from_bounds = lambda *a, **kw: None
+            rio.windows = rio_win
+            monkeypatch.setitem(sys.modules, "rasterio", rio)
+            monkeypatch.setitem(sys.modules, "rasterio.windows", rio_win)
+    return importlib.import_module("local_compute")
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 1. Validation & Calibration Statistical Invariants
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def test_validation_rejects_nan_and_inf():
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="non-finite"):
+            calibrate.pearson_r([1.0, bad, 3.0], [1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="non-finite"):
+            calibrate.spearman_r([1.0, 2.0, 3.0], [1.0, bad, 3.0])
+        with pytest.raises(ValueError, match="non-finite"):
+            calibrate.mae([1.0, bad, 3.0], [1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="non-finite"):
+            calibrate.rmse([1.0, bad, 3.0], [1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="non-finite"):
+            calibrate.bias([1.0, bad, 3.0], [1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="finite"):
+            registry.assign_tier("continuous", bad)
+
+
+def test_spearman_r_monotonic_and_ties():
+    # Strictly monotonic cubic mapping: Pearson < 1, Spearman == 1
+    x = [1.0, 2.0, 3.0, 4.0, 5.0]
+    y = [v ** 3 for v in x]
+    assert calibrate.spearman_r(x, y) == pytest.approx(1.0)
+    assert calibrate.spearman_r(x, [-v for v in y]) == pytest.approx(-1.0)
+    # Tied values
+    assert calibrate.spearman_r([1, 2, 2, 4], [10, 20, 20, 40]) == pytest.approx(1.0)
+
+
+def test_pearson_ci_95_matches_ledger_and_bounds():
+    # Ledger Open Issue 0a: n=60, r=-0.038 -> 95% CI [-0.289, +0.218]
+    lo, hi = calibrate.pearson_ci_95(-0.038, 60)
+    assert lo == pytest.approx(-0.289, abs=0.002)
+    assert hi == pytest.approx(0.218, abs=0.002)
+
+    # Small-sample division check (n=7): even r=0.50 spans across 0
+    lo7, hi7 = calibrate.pearson_ci_95(0.50, 7)
+    assert lo7 < 0.0 < hi7
+
+    # Perfect correlation endpoint & error guards
+    assert calibrate.pearson_ci_95(1.0, 10) == (1.0, 1.0)
+    assert calibrate.pearson_ci_95(-1.0, 10) == (-1.0, -1.0)
+    with pytest.raises(calibrate.InsufficientData):
+        calibrate.pearson_ci_95(0.5, 3)
+    with pytest.raises(ValueError):
+        calibrate.pearson_ci_95(1.2, 10)
+
+
+def test_r_squared_and_cohens_kappa():
+    assert calibrate.r_squared([1, 2, 3, 4], [1, 2, 3, 4]) == pytest.approx(1.0)
+    assert calibrate.r_squared([2.5, 2.5, 2.5, 2.5], [1, 2, 3, 4]) == pytest.approx(0.0)
+    assert calibrate.r_squared([4, 3, 2, 1], [1, 2, 3, 4]) < 0.0
+    with pytest.raises(calibrate.ZeroVariance):
+        calibrate.r_squared([1, 2, 3], [5, 5, 5])
+
+    assert calibrate.cohens_kappa(["w", "l", "w", "l"], ["w", "l", "w", "l"]) == pytest.approx(1.0)
+    assert calibrate.cohens_kappa(["w", "w", "l", "l"], ["w", "l", "w", "l"]) == pytest.approx(0.0)
+    assert calibrate.cohens_kappa(["w", "l", "w", "l"], ["l", "w", "l", "w"]) < 0.0
+
+
+def test_calibrate_poverty_loocv_r2_and_guards():
+    x = [1.0, 2.0, 3.0, 4.0, 5.0]
+    y = [2.0 * v + 3.0 for v in x]
+    assert calibrate_poverty.r_squared(x, y) == pytest.approx(1.0)
+    assert calibrate_poverty.loocv_rmse(x, y) == pytest.approx(0.0)
+
+    # Noisy data: R^2 == pearson_r^2 and LOOCV RMSE >= in-sample RMSE
+    yn = [5.1, 6.8, 9.5, 10.6, 13.0]
+    r = calibrate_poverty.pearson_r(x, yn)
+    assert calibrate_poverty.r_squared(x, yn) == pytest.approx(r ** 2)
+    a, b = calibrate_poverty.ols_fit(x, yn)
+    in_sample_rmse = math.sqrt(sum(((a * xi + b) - yi) ** 2 for xi, yi in zip(x, yn)) / len(x))
+    assert calibrate_poverty.loocv_rmse(x, yn) >= in_sample_rmse
+
+    with pytest.raises(ValueError):
+        calibrate_poverty.ols_fit([], [])
+    with pytest.raises(ValueError):
+        calibrate_poverty.ols_fit([1.0, float("nan")], [1.0, 2.0])
+    with pytest.raises(ValueError):
+        calibrate_poverty.loocv_rmse([1.0, 2.0], [1.0, 2.0])
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 2. Survey Microdata Denominator & Alkire-Foster MPI Regressions
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def test_dhs_health_excludes_unmeasured_children_and_missing_v313(tmp_path):
+    # Regression: prior code divided stunted/wasted/underweight by ALL KR weight,
+    # diluting prevalence whenever unmeasured/deceased/flagged (9999) children existed.
+    kr_zip = tmp_path / "KR_MISSING.zip"
+    with zipfile.ZipFile(kr_zip, "w") as zf:
+        zf.writestr(
+            "TEST.DCT",
+            "long v005 %8f\nbyte v024 %2f\nint hw70 %4f\nint hw71 %4f\nint hw72 %4f\n",
+        )
+        # Child 1: measured stunted (-250), normal whz/waz
+        # Child 2: measured normal (0, 0, 0)
+        # Child 3: unmeasured/flagged (9999, 9999, 9999) — MUST NOT dilute denominator
+        zf.writestr(
+            "TEST.DAT",
+            " 1000000 3-250   0   0\n 1000000 3   0   0   0\n 1000000 3999999999999\n",
+        )
+    res = dhs_health.process_kids_recode("KR_MISSING.zip", "TEST_KR", dhs_dir=str(tmp_path))
+    assert len(res) == 1
+    assert res[0]["children"] == 3
+    assert res[0]["stunted_pct"] == pytest.approx(50.0)  # 1/2 measured, NOT 33.3%
+
+    # Women's recode: exclude missing v313 == 9 from contraception denominator
+    ir_zip = tmp_path / "IR_MISSING.zip"
+    with zipfile.ZipFile(ir_zip, "w") as zf:
+        zf.writestr(
+            "IR.DCT",
+            "long v005 %8f\nbyte v024 %2f\nbyte v313 %1f\nbyte v201 %2f\n",
+        )
+        # Woman 1: modern method (v313=3), 2 children
+        # Woman 2: missing contraception (v313=9), 4 children
+        zf.writestr("IR.DAT", " 1000000 33 2\n 1000000 39 4\n")
+    ir_res = dhs_health.process_women_recode("IR_MISSING.zip", "TEST_IR", dhs_dir=str(tmp_path))
+    assert len(ir_res) == 1
+    assert ir_res[0]["contraception_pct"] == pytest.approx(100.0)
+    assert ir_res[0]["modern_method_pct"] == pytest.approx(100.0)
+    assert ir_res[0]["mean_children"] == pytest.approx(3.0)
+
+
+def test_ipums_mpi_childless_household_and_unknown_code_guards():
+    base = {
+        "YEAR": "2011", "SERIAL": "1", "GEOLEV1": "5001", "GEOLEV2": "500101",
+        "URBAN": "2", "HHWT": "1",
+        "WALL": "330", "ROOF": "320", "TOILET": "30", "ELECTRIC": "2", "OWNERSHIP": "2",
+        "AGE": "35", "LIT": "2", "EDATTAIN": "3", "SCHOOL": "0", "EMPSTAT": "1", "LABFORCE": "2",
+    }
+    # Childless household (no members 6-14): MUST NOT be marked school-deprived
+    res_childless = ipums_poverty.compute_household_deprivations([base])
+    assert res_childless["education"] == pytest.approx(0.0)
+    assert res_childless["mpi"] == pytest.approx(0.0)
+
+    # Household with 2 school-age children where ONE is out of school: deprived in school (1/3)
+    child_ok = dict(base, AGE="10", SCHOOL="2", LIT="0", EDATTAIN="1", EMPSTAT="0", LABFORCE="0")
+    child_out = dict(base, AGE="8", SCHOOL="1", LIT="0", EDATTAIN="1", EMPSTAT="0", LABFORCE="0")
+    res_mixed = ipums_poverty.compute_household_deprivations([base, child_ok, child_out])
+    assert res_mixed["education"] == pytest.approx(1.0 / 3.0)
+
+    # IPUMS unknown code 9 must NOT count as educated / employed / in labor force
+    unknown_adult = dict(base, LIT="9", EDATTAIN="9", EMPSTAT="9", LABFORCE="9")
+    res_unk = ipums_poverty.compute_household_deprivations([unknown_adult])
+    assert res_unk["education"] == pytest.approx(2.0 / 3.0)  # lit_dep=1, educ_dep=1, school_dep=0
+    assert res_unk["employment"] == pytest.approx(1.0)
+
+
+def test_ipums_demographics_excludes_unknown_age_and_fixes_famsize_bias(tmp_path):
+    gz_path = tmp_path / "demo_bias.csv.gz"
+    fieldnames = [
+        "YEAR", "GEOLEV1", "GEOLEV2", "PERWT", "AGE", "SEX", "LIT",
+        "SCHOOL", "EMPSTAT", "DISABLED", "RELIGION", "URBAN", "MARST", "YRSCHOOL", "FAMSIZE",
+    ]
+    # Household A: 1 person (FAMSIZE=1)
+    # Household B: 9 persons (FAMSIZE=9)
+    # Plus 1 person with unknown AGE=999 and unknown LIT=9 (must not enter 65+ or literacy denom)
+    rows = [
+        {"YEAR": "2011", "GEOLEV1": "5001", "GEOLEV2": "500101", "PERWT": "1",
+         "AGE": "30", "SEX": "1", "LIT": "2", "SCHOOL": "0", "EMPSTAT": "1",
+         "DISABLED": "0", "RELIGION": "4", "URBAN": "1", "MARST": "2", "YRSCHOOL": "8", "FAMSIZE": "1"},
+    ]
+    for _ in range(9):
+        rows.append({
+            "YEAR": "2011", "GEOLEV1": "5001", "GEOLEV2": "500101", "PERWT": "1",
+            "AGE": "30", "SEX": "2", "LIT": "2", "SCHOOL": "0", "EMPSTAT": "1",
+            "DISABLED": "0", "RELIGION": "4", "URBAN": "1", "MARST": "2", "YRSCHOOL": "8", "FAMSIZE": "9",
+        })
+    # Person with unknown age 999 (FAMSIZE=0 so excluded from famsize)
+    rows.append({
+        "YEAR": "2011", "GEOLEV1": "5001", "GEOLEV2": "500101", "PERWT": "1",
+        "AGE": "999", "SEX": "1", "LIT": "9", "SCHOOL": "9", "EMPSTAT": "9",
+        "DISABLED": "0", "RELIGION": "4", "URBAN": "1", "MARST": "9", "YRSCHOOL": "99", "FAMSIZE": "0",
+    })
+    with gzip.open(gz_path, "wt", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fieldnames)
+        w.writeheader()
+        w.writerows(rows)
+
+    ipums_demographics.process(ipums_path=str(gz_path), output_dir=str(tmp_path))
+    with open(tmp_path / "ipums_district_demographics.csv") as f:
+        out = list(csv.DictReader(f))[0]
+
+    # True mean household size of {1, 9} is 5.0 (naive per-person mean was 8.2!)
+    assert float(out["mean_famsize"]) == pytest.approx(5.0)
+    # AGE=999 must not inflate age_65p_pct
+    assert float(out["age_65p_pct"]) == pytest.approx(0.0)
+    # LIT=9 must not deflate literacy_rate
+    assert float(out["literacy_rate"]) == pytest.approx(100.0)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 3. Offline Tile Grids, Raster Math & GEE Guard Regressions
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def test_download_local_tile_grids_cover_bangladesh():
+    # Hansen 10x10 NW-corner tiles covering 20N-30N, 80E-100E (all of BD 20.5-26.7N, 88.0-92.7E)
+    assert download_local.HANSEN_TILES == ["30N_080E", "30N_090E"]
+    assert "20N_090E" not in download_local.HANSEN_TILES  # Bay of Bengal
+
+    # JRC 10x10 NW-corner tiles
+    assert download_local.JRC_TILES == ["80E_30N", "90E_30N"]
+
+    # GHSL R2023A 4326 tiles: R7 = 20N-30N (R4 was Kazakhstan/Siberia at 50N-60N!)
+    assert download_local.GHSL_TILES == ["R7_C27", "R7_C28"]
+
+
+def test_local_compute_jrc_nodata_chirps_zero_and_forest_conservation(monkeypatch):
+    lc = _import_local_compute_offline(monkeypatch)
+
+    # 1. JRC occurrence 255 = nodata MUST NOT be counted as permanent water (>75)
+    occ_arr = np.array([[255, 255, 90, 50], [10, 0, 80, 255]], dtype=np.uint8)
+    monkeypatch.setattr(lc, "_find_files", lambda pattern, subdir=None: ["occ_tile.tif"])
+    monkeypatch.setattr(lc, "_read_bd", lambda path: (occ_arr, None, 1.0))
+    water = lc.compute_water_stats_local()
+    assert water["permanent_km2"] == pytest.approx(2.0)  # only 90, 80 (not the three 255s!)
+    assert water["seasonal_km2"] == pytest.approx(1.0)   # 50
+    assert water["rare_km2"] == pytest.approx(1.0)       # 10
+
+    # 2. CHIRPS valid 0 mm dry pixels MUST remain in mean (only -9999 nodata excluded)
+    chirps_jan = np.array([[0.0, 0.0, 0.0, 40.0], [-9999.0, 0.0, 0.0, 0.0]], dtype=np.float32)
+
+    def _fake_find(pattern, subdir=None):
+        if "01" in pattern:
+            return "chirps_2023_01.tif"
+        raise FileNotFoundError(pattern)
+
+    monkeypatch.setattr(lc, "_find_file", _fake_find)
+    monkeypatch.setattr(lc, "_read_bd", lambda path: (chirps_jan, None, 1.0))
+    rain = lc.compute_rainfall_stats_local(2023)
+    # 7 valid pixels summing to 40.0 -> mean = 40/7 = 5.71 mm (prior >0 bug reported 40.0 mm!)
+    assert rain["annual_mean_mm"] == pytest.approx(40.0 / 7.0, abs=0.02)
+
+    # 3. Forest stats total loss MUST conserve identically with sum of annual loss
+    tc = np.array([[50, 40, 10, 80]], dtype=np.uint8)   # 3 forest pixels (>=30), 1 non-forest (10)
+    ly = np.array([[5, 0, 7, 12]], dtype=np.uint8)      # loss on px 0 (forest), px 2 (non-forest!), px 3 (forest)
+    gn = np.array([[0, 1, 0, 0]], dtype=np.uint8)
+
+    def _fake_find_files(pattern, subdir=None):
+        if "treecover" in pattern:
+            return ["tc.tif"]
+        if "loss" in pattern:
+            return ["ly.tif"]
+        if "gain" in pattern:
+            return ["gn.tif"]
+        raise FileNotFoundError(pattern)
+
+    def _fake_read(path):
+        mapping = {"tc.tif": tc, "ly.tif": ly, "gn.tif": gn}
+        return mapping[path], None, 2.0  # 2 km2 per pixel
+
+    monkeypatch.setattr(lc, "_find_files", _fake_find_files)
+    monkeypatch.setattr(lc, "_read_bd", _fake_read)
+    fstats = lc.compute_forest_stats_local(tree_threshold=30)
+    annual = lc.compute_forest_loss_by_year_local(tree_threshold=30)
+    assert fstats["forest_2000_km2"] == pytest.approx(6.0)
+    assert fstats["forest_loss_km2"] == pytest.approx(4.0)  # px 0 & px 3 only (excludes non-forest px 2)
+    assert sum(r["loss_km2"] for r in annual) == pytest.approx(fstats["forest_loss_km2"])
+
+
+def test_module_domain_guards_and_physical_constants():
+    # Brick kiln emission input validation
+    with pytest.raises(ValueError):
+        brick_kiln.estimate_emissions(-1.0)
+    with pytest.raises(ValueError):
+        brick_kiln.estimate_emissions(float("nan"))
+
+    # Cross-sensor guards in poverty & slum_mapping
+    with pytest.raises(ValueError, match="Cross-sensor"):
+        poverty.compute_poverty_change(2012, 2020, region=None)
+    with pytest.raises(ValueError, match="Cross-sensor"):
+        slum_mapping.compute_slum_growth(2010, 2020, region=None)
+
+    # Zero/negative elapsed-year guard in river_analysis
+    with pytest.raises(ValueError, match="positive"):
+        river_analysis.compute_erosion_rate(None, None, 0)
+
+    # Flood alert JRC coverage end-year guard (post-2021)
+    post_jrc = change_alerts.detect_flood_anomaly(2023, region=None)
+    assert post_jrc["triggered"] is False
+    assert post_jrc["severity"] == "none"
+
+    # Groundwater depletion threshold must be physically realistic cm/month (-0.5..-0.05)
+    assert -0.5 <= groundwater.DEFAULT_DEPLETION_THRESHOLD_CM_PER_MONTH <= -0.05
+
+    # Aquaculture reference validation rejects non-finite inputs
+    import aquaculture
+    with pytest.raises(ValueError, match="finite"):
+        aquaculture.validate_against_reference({"Khulna": float("nan")}, {"Khulna": 100.0})
+
+    # Local landcover WGS84 pixel area at 23.7N for 0.00025 deg (~1 arcsec) is ~0.000709 km2, not 0.0009
+    lc_mod = importlib.import_module("local_landcover") if "rasterio" in sys.modules else None
+    if lc_mod is not None:
+        px_km2 = lc_mod._pixel_area_km2_from_res((0.00025, 0.00025))
+        assert 0.00070 <= px_km2 <= 0.00072
+
+
+def test_validation_reference_imports_without_earthengine(monkeypatch):
+    # Regression: pure-Python validation loaders must not fail if ee is unavailable.
+    monkeypatch.setitem(sys.modules, "ee", None)
+    sys.modules.pop("validation.reference", None)
+    ref_mod = importlib.import_module("validation.reference")
+    assert len(ref_mod.load_hies_division_hcr()) == 8
+    assert len(ref_mod.LOADERS["ecs_division_voters"]()) == 8
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# 4. Live Dec 25, 2026 Official Ground-Truth Benchmark Conservation Tests
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def test_bd_benchmarks_arithmetic_conservation_and_provenance():
+    # 1. BBS FY 2025-26 Final Rice & Wheat conservation
+    crops = bd_benchmarks.BBS_FY25_26_CROPS
+    assert crops["checked_on"] == "2026-12-25"
+    seasons = crops["rice_seasons"]
+    assert sum(s["production_mt"] for s in seasons.values()) == crops["total_rice"]["production_mt"] == 41_105_900
+    assert sum(s["area_ha"] for s in seasons.values()) == crops["total_rice"]["area_ha"] == 11_519_737
+    for s in (*seasons.values(), crops["total_rice"], crops["wheat"]):
+        assert s["area_km2"] == pytest.approx(s["area_ha"] / 100.0)
+        assert s["production_mt"] / s["area_ha"] == pytest.approx(s["yield_mt_ha"], abs=0.002)
+
+    # 2. ECS 8-division registered voters exact additivity + validation loader
+    ecs = bd_benchmarks.ECS_DIVISION_VOTERS
+    assert ecs["checked_on"] == "2026-12-25"
+    assert len(ecs["by_division"]) == 8
+    assert sum(ecs["by_division"].values()) == ecs["total_voters"] == 127_711_899
+    assert ecs["male_voters"] + ecs["female_voters"] + ecs["third_gender_voters"] == ecs["total_voters"]
+    assert "ecs_division_voters" in reference.LOADERS
+    assert sum(reference.LOADERS["ecs_division_voters"]().values()) == pytest.approx(127_711_899.0)
+
+    # 3. UNHCR Rohingya exact additivity + JRP coverage
+    unhcr = bd_benchmarks.INFRASTRUCTURE_AND_COASTAL_ANCHORS["unhcr_rohingya_2026_11_30"]
+    assert unhcr["coxs_bazar_individuals"] + unhcr["bhasan_char_individuals"] == unhcr["total_individuals"] == 1_209_811
+    assert unhcr["coxs_bazar_households"] + unhcr["bhasan_char_households"] == unhcr["total_households"] == 252_145
+    assert unhcr["jrp_2026_funded_usd"] / unhcr["jrp_2026_appeal_usd"] * 100 == pytest.approx(
+        unhcr["jrp_2026_coverage_pct"], abs=0.01
+    )
+
+    # 4. BPDB generation capacity additivity & WDI GHG subset identity
+    nat = bd_benchmarks.NATIONAL_GEOSPATIAL_BENCHMARKS
+    bpdb = nat["bpdb_generation_2026_11"]
+    assert bpdb["on_grid_installed_mw"] + bpdb["captive_mw"] + bpdb["off_grid_mw"] == bpdb["total_installed_mw"] == 33_042
+    ghg = nat["ghg_wdi_2024"]
+    assert 0 < ghg["co2_excl_lulucf_t_per_capita"] < ghg["total_ghg_excl_lulucf_t_co2e_per_capita"]
+
+    # 5. DoE live CAMS 3-station Dhaka mean
+    cams = bd_benchmarks.DOE_AQI_BENCHMARKS["live_cams_dhaka_2026_12_25"]["stations_aqi_pm25"]
+    dhaka_mean = (cams["DoE Agargaon"] + cams["BARC Farmgate"] + cams["BUET"]) / 3.0
+    assert dhaka_mean == pytest.approx(
+        bd_benchmarks.DOE_AQI_BENCHMARKS["live_cams_dhaka_2026_12_25"]["active_dhaka_3station_mean"],
+        abs=0.05,
+    )

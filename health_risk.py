@@ -77,8 +77,11 @@ def compute_heat_stress(year, region, scale=1000):
     def to_celsius(img):
         return img.multiply(cfg.MODIS_LST["scale_factor"]).add(cfg.MODIS_LST["kelvin_offset"])
 
+    # MOD11A2 is an 8-day composite (at most ~31 composites in Mar-Oct).
+    # Multiply composite count by 8 to express approximate extreme-heat days,
+    # matching the band name and the 0-90 day normalization in compute_health_risk_index.
     celsius_col = col.map(to_celsius)
-    extreme_heat = celsius_col.map(lambda img: img.gt(40)).sum().rename("extreme_heat_days")
+    extreme_heat = celsius_col.map(lambda img: img.gt(40)).sum().multiply(8).rename("extreme_heat_days")
     return extreme_heat.clip(region)
 
 
@@ -134,7 +137,8 @@ def compute_air_pollution_risk(year, region, scale=5000):
         no2_band = no2.bandNames().getInfo()[0]
         aer_band = aer.bandNames().getInfo()[0]
         no2_norm = no2.select(no2_band).unitScale(0, 0.0002).clamp(0, 1).rename("no2_risk")
-        aer_norm = aer.select(aer_band).unitScale(-1, 3).clamp(0, 1).rename("aer_risk")
+        # get_aerosol_index() already masks to positive absorbing aerosol (AAI > 0)
+        aer_norm = aer.select(aer_band).unitScale(0, 3).clamp(0, 1).rename("aer_risk")
 
         pollution_risk = no2_norm.add(aer_norm).divide(2).rename("pollution_risk")
         return pollution_risk
@@ -210,11 +214,12 @@ def compute_health_risk_index(year, region, scale=1000):
     except Exception as e:
         print(f"  WARNING: heat_stress failed ({e}), excluded from health risk index")
 
-    # 3. Population density (higher pop = higher exposure)
+    # 3. Population density (higher pop = higher exposure).
+    # WorldPop 100m is people per 100m pixel (~1 ha; 0-250 in urban Dhaka = 0-25,000/km2).
     try:
         from poverty import get_population_density
         pop = get_population_density(year, region)
-        pop_norm = pop.unitScale(0, 10000).clamp(0, 1).rename("pop_risk")
+        pop_norm = pop.unitScale(0, 250).clamp(0, 1).rename("pop_risk")
         indicators.append(pop_norm)
         weights.append(w_pop_density)
         included.append("pop_density")

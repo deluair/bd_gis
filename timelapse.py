@@ -147,6 +147,8 @@ def generate_ndvi_timelapse(region=None, start_year=2000, end_year=2024):
     end_year = min(end_year, modis_end)
 
     try:
+        from vegetation import _mask_modis_vi_quality
+
         modis = ee.ImageCollection(cfg.MODIS_NDVI["collection"])
         scale = cfg.MODIS_NDVI["scale_factor"]
 
@@ -156,7 +158,8 @@ def generate_ndvi_timelapse(region=None, start_year=2000, end_year=2024):
             img = (
                 modis
                 .filterBounds(region)
-                .filterDate(f"{year}-01-01", f"{year}-03-31")
+                .filterDate(f"{year}-01-01", f"{year}-04-01")
+                .map(_mask_modis_vi_quality)
                 .select(cfg.MODIS_NDVI["ndvi_band"])
                 .mean()
                 .multiply(scale)
@@ -220,7 +223,7 @@ def generate_water_timelapse(region=None, start_year=1985, end_year=2021):
             img = (
                 jrc_monthly
                 .filterBounds(region)
-                .filterDate(f"{year}-08-01", f"{year}-08-31")
+                .filterDate(f"{year}-08-01", f"{year}-09-01")
                 .select("water")
                 .max()
                 .set("year", year)
@@ -283,7 +286,7 @@ def generate_nightlights_timelapse(region=None, start_year=1992, end_year=2024):
                 img = (
                     dmsp_col
                     .filterBounds(region)
-                    .filterDate(f"{year}-01-01", f"{year}-12-31")
+                    .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
                     .select(cfg.DMSP_OLS["band"])
                     .mean()
                     # Normalize DMSP to [0, 1] (raw range 0-63)
@@ -300,7 +303,7 @@ def generate_nightlights_timelapse(region=None, start_year=1992, end_year=2024):
                 img = (
                     viirs_col
                     .filterBounds(region)
-                    .filterDate(f"{year}-01-01", f"{year}-12-31")
+                    .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
                     .select(cfg.VIIRS_DNB["band"])
                     .mean()
                     # Normalize VIIRS to [0, 1] (clip at 100 nW/cm2/sr)
@@ -348,7 +351,7 @@ def run_timelapse(region=None):
     Year ranges are chosen to maximize data availability per sensor:
       - Urban:       1990-2020 (GHSL epochs)
       - NDVI:        2000-2024 (MODIS)
-      - Water:       1985-2024 (JRC Monthly)
+      - Water:       1985-2021 (JRC Monthly)
       - Nightlights: 1992-2024 (DMSP + VIIRS)
 
     Returns dict of {name: path_or_None}.

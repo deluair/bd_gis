@@ -56,14 +56,16 @@ def _compute_mndwi(image):
 
 def _compute_turbidity_proxy(image):
     """
-    Shallow turbid water proxy: high green, moderate NIR, low SWIR1.
-    Aquaculture ponds are fed/turbid -- distinct from clear river/ocean water.
+    Shallow turbid water proxy: high visible (green + red) sediment scattering
+    with low SWIR1 water absorption: (Green + Red) / 2 - SWIR1.
+
+    Separates turbid, shallow aquaculture ponds (ghers, ~0.07-0.20) from clear
+    deep river/ocean water (~0.01-0.03) and wet bare soil or vegetation (< 0).
     """
     green = image.select("green")
-    nir = image.select("nir")
+    red = image.select("red")
     swir1 = image.select("swir1")
-    # Turbid water: green > NIR (sediment scattering), low SWIR1
-    return green.subtract(nir).divide(green.add(nir).add(1e-6)).rename("turbidity_proxy")
+    return green.add(red).multiply(0.5).subtract(swir1).rename("turbidity_proxy")
 
 
 def _get_coastal_dem_mask(region, max_elev_m=10):
@@ -88,21 +90,15 @@ def detect_aquaculture_ponds(year, region):
 
     Returns a binary ee.Image (1 = probable aquaculture pond).
     """
-    from data_acquisition import get_landsat_collection, make_composite
+    from data_acquisition import get_landsat_collection, get_sentinel2_collection, make_composite
 
     use_sentinel = year >= 2016
     if use_sentinel:
-        col = (
-            ee.ImageCollection(cfg.SENTINEL2_BANDS["collection"])
-            .filterDate(f"{year}-11-01", f"{year + 1}-03-01")
-            .filterBounds(region)
-            .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 20))
+        # Delegate to get_sentinel2_collection for QA60 cloud/cirrus masking & scaling
+        col = get_sentinel2_collection(
+            f"{year}-11-01", f"{year + 1}-03-01", region
         )
-        # Rename Sentinel-2 bands to common names
-        original = cfg.SENTINEL2_BANDS["original"]
-        renamed = cfg.SENTINEL2_BANDS["renamed"]
-        col = col.select(original[:6], renamed[:6])
-        composite = col.median().multiply(cfg.SENTINEL2_BANDS["scale_factor"]).clip(region)
+        composite = make_composite(col, method="median").clip(region)
         # Resample S2 (10m native) to 30m to match Landsat resolution for
         # temporal consistency across the sensor transition.
         composite = composite.reproject(crs="EPSG:4326", scale=30)
@@ -116,8 +112,13 @@ def detect_aquaculture_ponds(year, region):
     mndwi = _compute_mndwi(composite)
     turbidity = _compute_turbidity_proxy(composite)
 
-    # Water presence: NDWI > threshold (both indices agree)
-    water_mask = ndwi.gt(NDWI_POND_MIN).And(mndwi.gt(NDWI_POND_MIN))
+    # Water presence: NDWI in (NDWI_POND_MIN, NDWI_POND_MAX) and MNDWI > NDWI_POND_MIN
+    # Upper NDWI bound excludes clear deep open water (ocean, major river channels)
+    water_mask = (
+        ndwi.gt(NDWI_POND_MIN)
+        .And(ndwi.lt(NDWI_POND_MAX))
+        .And(mndwi.gt(NDWI_POND_MIN))
+    )
 
     # Turbid water signature: excludes clear deep water (ocean, large rivers)
     turbid_mask = turbidity.gt(TURBIDITY_PROXY_MIN)
@@ -321,8 +322,10 @@ def validate_against_reference(satellite_areas, reference_areas):
     if n == 0:
         return {"r_squared": None, "rmse": None, "mean_absolute_error": None, "n": 0, "errors": {}}
 
-    sat = [satellite_areas[d] for d in common]
-    ref = [reference_areas[d] for d in common]
+    sat = [float(satellite_areas[d]) for d in common]
+    ref = [float(reference_areas[d]) for d in common]
+    if not all(math.isfinite(v) for v in sat + ref):
+        raise ValueError("satellite_areas and reference_areas must contain only finite numbers")
 
     # Mean absolute error
     abs_errors = [abs(s - r) for s, r in zip(sat, ref)]

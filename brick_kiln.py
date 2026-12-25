@@ -4,6 +4,8 @@ for Bangladesh. ~8,000 kilns are active Oct-May (dry season), dormant Jun-Sep.
 Detection uses MODIS LST hotspots + Landsat SWIR bare-soil index in known kiln zones.
 Emission estimates follow literature values per kiln (CO2 and PM2.5).
 """
+import math
+
 import ee
 
 import config as cfg
@@ -40,34 +42,17 @@ def _get_dry_season_lst(year, region):
 
 def _get_kiln_season_landsat(year, region):
     """
-    Load Landsat surface reflectance composite for the kiln-active season (Nov-Apr).
-    Uses L8 for 2014+, L7 for 2000-2013, L5 for 1999 and earlier.
+    Load cloud-masked, harmonized Landsat surface reflectance composite
+    for the kiln-active dry season (Nov of year-1 through Apr of year).
+    Delegates to data_acquisition.get_landsat_collection so L5/L7/L8/L9
+    optical bands are scaled properly without corrupting QA_PIXEL.
     """
+    from data_acquisition import get_landsat_collection, make_composite
+
     start = f"{year - 1}-11-01"
-    end = f"{year}-04-30"
-
-    if year >= 2014:
-        sensor = "L8"
-    elif year >= 2000:
-        sensor = "L7"
-    else:
-        sensor = "L5"
-
-    info = cfg.LANDSAT_BANDS[sensor]
-    col = (
-        ee.ImageCollection(info["collection"])
-        .filterDate(start, end)
-        .filterBounds(region)
-        .filter(ee.Filter.lt("CLOUD_COVER", 20))
-        .select(info["original"], info["renamed"])
-        .map(lambda img: img
-             .multiply(info["scale_factor"])
-             .add(info["scale_offset"])
-             .copyProperties(img, ["system:time_start"]))
-        .median()
-        .clip(region)
-    )
-    return col
+    end = f"{year}-05-01"  # exclusive end covers all of April
+    col = get_landsat_collection(start, end, region)
+    return make_composite(col, method="median").clip(region)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -135,7 +120,9 @@ def detect_kiln_spectral(year, region, scale=300):
         },
     ).rename("bsi")
 
-    swir_nir_ratio = img.select("swir1").divide(img.select("nir")).rename("swir_nir")
+    # Guard against zero or negative NIR surface reflectance (water/shadow)
+    nir_safe = img.select("nir").max(ee.Image.constant(0.001))
+    swir_nir_ratio = img.select("swir1").divide(nir_safe).rename("swir_nir")
 
     ndvi = img.normalizedDifference(["nir", "red"]).rename("ndvi")
 
@@ -150,19 +137,21 @@ def detect_kiln_spectral(year, region, scale=300):
         .rename("kiln_candidate")
     )
 
-    # Intersect with known kiln zone buffers
+    # Intersect with the UNION of known kiln zone buffers.
+    # Unmask each clipped zone to 0 BEFORE .Or(); in GEE, combining clipped
+    # images without unmask(0) takes their masked intersection (empty for disjoint zones).
     kiln_zone_masks = []
     for zone_name, zone_info in cfg.KNOWN_KILN_ZONES.items():
         center = ee.Geometry.Point([zone_info["lon"], zone_info["lat"]])
         zone_geom = center.buffer(zone_info["radius"])
-        zone_mask = ee.Image.constant(1).clip(zone_geom)
+        zone_mask = ee.Image.constant(1).clip(zone_geom).unmask(0)
         kiln_zone_masks.append(zone_mask)
 
     if kiln_zone_masks:
         combined_zones = kiln_zone_masks[0]
         for m in kiln_zone_masks[1:]:
             combined_zones = combined_zones.Or(m)
-        kiln_in_zones = kiln_spectral_mask.And(combined_zones.unmask(0).gt(0))
+        kiln_in_zones = kiln_spectral_mask.And(combined_zones.gt(0)).rename("kiln_candidate")
     else:
         kiln_in_zones = kiln_spectral_mask
 
@@ -267,6 +256,8 @@ def estimate_emissions(kiln_area_km2, region=None):
     PM25_PER_KILN_TONNES = 1.5
 
     if isinstance(kiln_area_km2, (int, float)):
+        if not math.isfinite(kiln_area_km2) or kiln_area_km2 < 0:
+            raise ValueError(f"kiln_area_km2 must be finite and non-negative, got {kiln_area_km2}")
         kiln_count = kiln_area_km2 / AVG_KILN_FOOTPRINT_KM2
         return {
             "input_area_km2": kiln_area_km2,

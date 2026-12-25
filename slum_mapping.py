@@ -319,7 +319,16 @@ def analyze_known_slum_areas(year, scale=30):
 
 
 def compute_slum_growth(year1, year2, region, threshold=0.6, scale=100):
-    """Track slum expansion between two years."""
+    """Track slum expansion between two same-sensor years.
+
+    Raises ValueError on cross-sensor pairs crossing the 2013/2014 DMSP-OLS /
+    VIIRS-DNB nightlights boundary.
+    """
+    if (year1 <= 2013) != (year2 <= 2013):
+        raise ValueError(
+            f"Cross-sensor slum growth comparison {year1} vs {year2} crosses the "
+            "2013/2014 DMSP-OLS / VIIRS-DNB boundary. Compare within-sensor years."
+        )
     idx1 = compute_slum_index(year1, region)
     idx2 = compute_slum_index(year2, region)
     if idx1 is None or idx2 is None:
@@ -375,9 +384,9 @@ def run_slum_analysis(region):
     except Exception as e:
         print(f"    Known slum analysis skipped: {e}")
 
-    print("  Computing slum growth 2010–2020...")
+    print("  Computing slum growth 2015–2020 (within-sensor VIIRS)...")
     try:
-        results["slum_growth"] = compute_slum_growth(2010, 2020, region)
+        results["slum_growth"] = compute_slum_growth(2015, 2020, region)
     except Exception as e:
         print(f"    Slum growth skipped: {e}")
 

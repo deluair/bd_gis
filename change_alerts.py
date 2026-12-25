@@ -81,6 +81,15 @@ def detect_flood_anomaly(year, region, scale=None, lookback=10):
     if scale is None:
         scale = 300 if cfg.SCOPE == "national" else 100
 
+    # JRC MonthlyHistory covers 1984-2021; guard post-2021 queries
+    if year < 2000 or year > 2021:
+        return {
+            "triggered": False,
+            "severity": "none",
+            "area_km2": 0.0,
+            "description": f"JRC Monthly Surface Water not available for {year} (valid 2000-2021).",
+        }
+
     try:
         def _monsoon_water_area(yr):
             col = (
@@ -123,7 +132,8 @@ def detect_flood_anomaly(year, region, scale=None, lookback=10):
             }
 
         mean_area = sum(baseline_values) / len(baseline_values)
-        variance = sum((v - mean_area) ** 2 for v in baseline_values) / len(baseline_values)
+        # Bessel-corrected sample variance (N - 1) for unbiased small-lookback z-scores
+        variance = sum((v - mean_area) ** 2 for v in baseline_values) / (len(baseline_values) - 1)
         std_area = variance ** 0.5
 
         threshold = mean_area + 1.5 * std_area
@@ -175,11 +185,13 @@ def detect_construction_surge(year, region, scale=None):
         def _built_area(yr):
             col = (
                 ee.ImageCollection(cfg.DYNAMIC_WORLD["collection"])
-                .filterDate(f"{yr}-01-01", f"{yr}-12-31")
+                .filterDate(f"{yr}-01-01", f"{yr + 1}-01-01")
                 .filterBounds(region)
                 .select(cfg.DYNAMIC_WORLD["band"])
             )
-            built = col.map(lambda img: img.eq(6)).max()  # class 6 = built
+            # Annual mode (consistent with infrastructure.py) avoids single-scene
+            # cloud/shadow false positives caused by .max().
+            built = col.mode().eq(6)  # class 6 = built
             area_m2 = built.multiply(ee.Image.pixelArea()).reduceRegion(
                 reducer=ee.Reducer.sum(),
                 geometry=region,
@@ -233,7 +245,7 @@ def detect_ndvi_anomaly(year, region, scale=1000, lookback=10):
         def _annual_mean_ndvi(yr):
             col = (
                 ee.ImageCollection(cfg.MODIS_NDVI["collection"])
-                .filterDate(f"{yr}-01-01", f"{yr}-12-31")
+                .filterDate(f"{yr}-01-01", f"{yr + 1}-01-01")
                 .filterBounds(region)
                 .map(_mask_modis_vi_quality)
                 .select(cfg.MODIS_NDVI["ndvi_band"])
@@ -277,7 +289,8 @@ def detect_ndvi_anomaly(year, region, scale=1000, lookback=10):
             }
 
         mean_ndvi = sum(baseline_values) / len(baseline_values)
-        variance = sum((v - mean_ndvi) ** 2 for v in baseline_values) / len(baseline_values)
+        # Bessel-corrected sample variance (N - 1) for unbiased small-lookback z-scores
+        variance = sum((v - mean_ndvi) ** 2 for v in baseline_values) / (len(baseline_values) - 1)
         std_ndvi = variance ** 0.5
 
         z_score = (target_ndvi - mean_ndvi) / std_ndvi if std_ndvi > 0 else 0.0
@@ -296,7 +309,7 @@ def detect_ndvi_anomaly(year, region, scale=1000, lookback=10):
         threshold_val = mean_ndvi - 2.0 * std_ndvi
         col_yr = (
             ee.ImageCollection(cfg.MODIS_NDVI["collection"])
-            .filterDate(f"{year}-01-01", f"{year}-12-31")
+            .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
             .filterBounds(region)
             .map(_mask_modis_vi_quality)
             .select(cfg.MODIS_NDVI["ndvi_band"])
@@ -347,7 +360,7 @@ def detect_air_quality_spike(year, region, scale=1113, lookback=3):
         def _annual_no2(yr):
             col = (
                 ee.ImageCollection(no2_cfg["collection"])
-                .filterDate(f"{yr}-01-01", f"{yr}-12-31")
+                .filterDate(f"{yr}-01-01", f"{yr + 1}-01-01")
                 .filterBounds(region)
                 .map(lambda img: img.updateMask(img.select("qa_value").gte(0.75)))
                 .select(no2_cfg["band"])
@@ -407,7 +420,7 @@ def detect_air_quality_spike(year, region, scale=1113, lookback=3):
         no2_threshold = mean_no2 * 1.15
         col_yr = (
             ee.ImageCollection(no2_cfg["collection"])
-            .filterDate(f"{year}-01-01", f"{year}-12-31")
+            .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
             .filterBounds(region)
             .map(lambda img: img.updateMask(img.select("qa_value").gte(0.75)))
             .select(no2_cfg["band"])

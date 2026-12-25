@@ -188,4 +188,5 @@ def compute_water_area(water_mask, region, scale=30):
         maxPixels=cfg.MAX_PIXELS,
         bestEffort=True,
     )
-    return ee.Number(area.get("water")).divide(1e6)  # m² to km²
+    raw = area.get("water")
+    return ee.Number(ee.Algorithms.If(raw, raw, 0)).divide(1e6)  # m² to km²

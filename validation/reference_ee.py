@@ -20,7 +20,8 @@ def _area_km2(mask, geom, scale=300):
         reducer=ee.Reducer.sum(), geometry=geom, scale=scale,
         maxPixels=cfg.MAX_PIXELS, bestEffort=True,
     )
-    return ee.Number(stats.get("water")).divide(1e6).getInfo()
+    raw = stats.get("water")
+    return ee.Number(ee.Algorithms.If(raw, raw, 0)).divide(1e6).getInfo()
 
 
 def load_jrc_division_water(year=2020, season_months=(7, 8, 9)):
@@ -28,10 +29,16 @@ def load_jrc_division_water(year=2020, season_months=(7, 8, 9)):
 
     Source JRC/GSW1_4/MonthlyHistory band 'water' (2 = water). A pixel counts as
     seasonal water if classified water in ANY of the season months (max over months),
-    matching the SAR monsoon composite. Reference period recorded on the card.
+    matching the SAR monsoon composite. Handles both within-year seasons (e.g. 7,8,9)
+    and year-wrapping dry seasons (e.g. 12,1,2 where Dec belongs to year-1).
     """
-    start = ee.Date.fromYMD(year, season_months[0], 1)
-    end = ee.Date.fromYMD(year, season_months[-1], 28)
+    if not season_months:
+        raise ValueError("season_months must be non-empty")
+    first_m, last_m = season_months[0], season_months[-1]
+    start_year = year - 1 if first_m > last_m else year
+    start = ee.Date.fromYMD(start_year, first_m, 1)
+    # Exclusive end = 1st of month after last_m so the full final month is included
+    end = ee.Date.fromYMD(year, last_m, 1).advance(1, "month")
     water = (
         ee.ImageCollection(cfg.JRC_MONTHLY)
         .filterDate(start, end)

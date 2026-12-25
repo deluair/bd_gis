@@ -210,7 +210,8 @@ def _population_weighted_mean(index_img, pop_img, feature, scale):
     # population count. WorldPop is people per 100 m pixel, so sampling at 1 km
     # undercounts by roughly 100x. The factor cancels in the weighted mean, but
     # never report this number as a population.
-    weight_sum = ee.Number(sums.get("pop_total"))
+    raw_weight = sums.get("pop_total")
+    weight_sum = ee.Number(ee.Algorithms.If(raw_weight, raw_weight, 0))
     weighted = ee.Algorithms.If(
         weight_sum.gt(0), ee.Number(sums.get("weighted")).divide(weight_sum), None
     )
@@ -249,9 +250,18 @@ def compute_poverty_stats_by_division(year, region, scale=1000):
 
 def compute_poverty_change(year1, year2, region, scale=1000):
     """
-    Compute change in poverty index between two years.
-    Negative change = improvement, positive = worsening.
+    Compute relative rank-shift in poverty proxy between two same-sensor years.
+    Negative change = relative improvement, positive = relative worsening.
+
+    Raises ValueError on cross-sensor pairs across the 2013/2014 DMSP-OLS / VIIRS
+    boundary. Because compute_poverty_index stretches each year against its own
+    2nd-98th percentile, differences track relative spatial shifts, not absolute levels.
     """
+    if (year1 <= 2013) != (year2 <= 2013):
+        raise ValueError(
+            f"Cross-sensor poverty comparison {year1} vs {year2} crosses the "
+            "2013/2014 DMSP-OLS / VIIRS-DNB boundary. Compare within-sensor years."
+        )
     p1 = compute_poverty_index(year1, region, scale)
     p2 = compute_poverty_index(year2, region, scale)
     change = p2.subtract(p1).rename("poverty_change")
@@ -303,9 +313,9 @@ def run_poverty_analysis(region):
     except Exception as e:
         print(f"    Division stats skipped: {e}")
 
-    print("  Computing poverty change 2012 → 2020...")
+    print("  Computing poverty change 2014 → 2020 (within-sensor VIIRS)...")
     try:
-        results["poverty_change"] = compute_poverty_change(2012, 2020, region)
+        results["poverty_change"] = compute_poverty_change(2014, 2020, region)
     except Exception as e:
         print(f"    Poverty change skipped: {e}")
 

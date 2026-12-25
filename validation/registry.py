@@ -1,4 +1,5 @@
 """Quality-tier thresholds and the per-indicator validation registry."""
+import math
 
 # GAUL 2015 spells two divisions differently from BBS. Reuse the single mapping
 # already maintained in calibrate_poverty rather than keeping a second copy.
@@ -14,6 +15,8 @@ def assign_tier(comparison, score):
     """A (validated), B (calibrated), C (weak/uncalibrated)."""
     if comparison not in TIER_THRESHOLDS:
         raise ValueError(f"unknown comparison: {comparison}")
+    if not isinstance(score, (int, float)) or not math.isfinite(score):
+        raise ValueError(f"score must be finite numeric, got {score!r}")
     t = TIER_THRESHOLDS[comparison]
     if score >= t["A"]:
         return "A"

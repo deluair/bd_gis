@@ -3,6 +3,8 @@ Infrastructure and construction analysis – built-up change detection,
 road density estimation, economic zone growth, and construction activity
 tracking using GHSL, Dynamic World, and spectral indices.
 """
+import math
+
 import ee
 
 import config as cfg
@@ -131,11 +133,14 @@ def estimate_buildup_density(region, year=2021, scale=100):
     from urbanization import get_ghsl_built
     built = get_ghsl_built(year, region)
 
-    # Compute built-up density per km2
+    # Compute built-up fraction (km2 built per km2 land) inside a 1 km radius circle.
+    # A 1000m circle has area pi * R^2 = pi * 1e6 m2 (~3.14159 km2), NOT 1.0 km2.
+    kernel_radius_m = 1000
+    kernel_area_m2 = math.pi * (kernel_radius_m ** 2)
     density = built.reduceNeighborhood(
         reducer=ee.Reducer.sum(),
-        kernel=ee.Kernel.circle(1000, "meters"),
-    ).divide(1e6).rename("infrastructure_density_km2")
+        kernel=ee.Kernel.circle(kernel_radius_m, "meters"),
+    ).divide(kernel_area_m2).clamp(0, 1).rename("infrastructure_density_km2")
 
     return density
 

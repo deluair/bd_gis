@@ -33,12 +33,12 @@ print(f"Syntax OK: {len(files)} Python files")
 PY
 
 echo "=== [3/5] Offline test suite (pytest) ==="
-if command -v pytest >/dev/null 2>&1; then
+if command -v pytest >/dev/null 2>&1 && python3 -c "import pytest, numpy, ee" >/dev/null 2>&1; then
   pytest -q
 elif command -v uv >/dev/null 2>&1; then
   uv run --python 3.12 --with pytest --with numpy --with earthengine-api pytest -q
 else
-  echo "ERROR: neither pytest nor uv found in PATH" >&2
+  echo "ERROR: need pytest with numpy+earthengine-api, or uv in PATH" >&2
   exit 1
 fi
 

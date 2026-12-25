@@ -5,7 +5,7 @@
 
 Satellite-based geospatial analysis of Bangladesh built on Google Earth Engine, covering water and flooding, river morphology, urbanisation, land cover, air quality, climate, agriculture, coastal change, and socio-economic proxies. Analyses run at national scope, per division, or per district, over satellite records reaching back to 1975.
 
-The repository ships 49 flat root modules (28 Earth Engine analysis modules behind a single CLI, 3 offline raster download/compute scripts, 7 household survey/census parsers, 7 core/orchestration modules, and 4 static map/report generators) plus a pure-Python `validation/` package that scores selected indicators against independent ground truth and assigns quality tiers.
+The repository ships 50 flat root modules (28 Earth Engine analysis modules behind a single CLI, 3 offline raster download/compute scripts, 8 household survey/census parsers and primary-source benchmark modules, 7 core/orchestration modules, and 4 static map/report generators) plus a pure-Python `validation/` package that scores selected indicators against independent ground truth and assigns quality tiers.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ The repository ships 49 flat root modules (28 Earth Engine analysis modules behi
 flowchart LR
     GEE["Google Earth Engine Catalog (Landsat, S1/S2/S5P, MODIS, GHSL, JRC, CHIRPS, GRACE)"] --> DA["data_acquisition.py + config.py"]
     LOCAL_IN["Downloaded GeoTIFFs (local_data/)"] --> LOCAL["local_compute.py + local_landcover.py"]
-    SURVEY_IN["Survey & Census Microdata (HIES, DHS, IPUMS)"] --> SURVEY["7 Survey Scripts (hies_*, dhs_*, ipums_*, calibrate_poverty)"]
+    SURVEY_IN["Survey & Census Microdata (HIES, DHS, IPUMS) + Official Benchmarks"] --> SURVEY["8 Ground-Truth & Benchmark Modules (hies_*, dhs_*, ipums_*, calibrate_poverty, bd_benchmarks)"]
 
     DA --> MODS["28 GEE Analysis Modules"]
     MODS --> PIPE["run_pipeline.py (3-Wave Parallel CLI, 34 flags)"]
@@ -175,15 +175,34 @@ These parse household survey and census microdata and do not call Earth Engine. 
 
 | File | Source |
 |------|--------|
-| `hies_ground_truth.py` | HIES 2022 division poverty headcount (BBS Final Report, December 2023) |
+| `bd_benchmarks.py` | Verified Dec 25, 2026 primary-source Bangladesh benchmarks (BBS FY25-26 crops, ECS voters, DoE AQI, BPDB, WDI, WHO GHO, UNHCR, CPA, BBA, FFWC, BMD) |
+| `hies_ground_truth.py` | HIES 2022 division poverty headcount (BBS Final Report, Dec 2023; confirmed newest official HIES vintage on `2026-12-25`) |
 | `hies_food_nutrition.py` | HIES 2022 food consumption, calories, expenditure |
-| `dhs_health.py`, `dhs_wealth.py` | DHS child health, women's health, and household wealth index (`.DAT`/`.DCT`) |
-| `ipums_poverty.py`, `ipums_demographics.py` | IPUMS International Bangladesh census MPI and district demographics |
-| `calibrate_poverty.py` | Affine calibration diagnostics for satellite poverty proxy against HIES 2022 |
+| `dhs_health.py`, `dhs_wealth.py` | DHS child health (valid measured-z denominators), women's health, and household wealth index (`.DAT`/`.DCT`) |
+| `ipums_poverty.py`, `ipums_demographics.py` | IPUMS International Bangladesh census Alkire-Foster MPI and district demographics (Horvitz-Thompson household-size correction) |
+| `calibrate_poverty.py` | Affine calibration diagnostics (`pearson_r`, OLS, `r_squared`, leave-one-out CV RMSE) for satellite poverty proxy against HIES 2022 |
+
+### Verified Ground-Truth Benchmarks (Checked 2026-12-25)
+
+Every external national and subnational anchor in [bd_benchmarks.py](bd_benchmarks.py) was verified directly against primary official agency portals and APIs on `2026-12-25` (historical baselines are explicitly labeled; unavailable series are omitted rather than interpolated):
+
+| Domain | Official Indicator | Verified Value | Vintage / Release | Primary Source |
+|--------|--------------------|----------------|-------------------|----------------|
+| Crops (`crop_detection.py`) | Total Rice (Aus + Aman + Boro, clean rice) | **41.106 MMT** across **115,197 km²** (Aus `9,452` / Aman `57,352` / Boro `48,394 km²`; `3.568 MT/ha`) | FY 2025-26 Final (`2026-12-21`) | [BBS Agriculture Wing](https://bbs.gov.bd/pages/static-pages/6922e0f6933eb65569e29564) |
+| Crops (`crop_detection.py`) | Wheat Production & Harvested Area | **1.029 MMT** across **2,773 km²** (`3.710 MT/ha`, `-1.18%` YoY) | FY 2025-26 Final (`2026-12-24`) | [BBS Signed Wheat PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bbs/2026/11/b02d9453-709b-43d0-bbe0-e7c34ec8fcb3.pdf) |
+| Poverty (`hies_ground_truth.py`) | HIES Poverty Headcount (UPL / LPL) | **18.7% / 5.6%** national (`14.8%` Khulna to `26.9%` Barishal); newest official HIES vintage | 2022 Final (checked `2026-12-25`) | [BBS HIES 2022 Final PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-bbs/2024/12/22b6e770f6a84cd9a48ff636ae506818.pdf) |
+| Demographics (`validation/`) | Registered Voters (8 Divisions / 64 Districts) | **127,711,899** (Dhaka `30.49M`, Chattogram `25.66M`, ... Barishal `7.98M`) | 13th Election Canonical (`2026-02-12`) | [ECS Constituency Portal](https://ecs.gov.bd/constituency) |
+| Population & Agri (`poverty.py`) | Total Population & Agri Share of GDP | **175.69M** pop (`2025`); **11.42%** Agri value added (`2025`) | WDI `2026-12-16` | [World Bank WDI API](https://api.worldbank.org/v2/country/BGD/indicator/SP.POP.TOTL?date=2015:2026&format=json) |
+| Air Quality (`air_quality.py`) | DoE Official Daily & Live CAMS PM2.5 AQI | Dhaka **194** (`2026-12-17` PDF; Gazipur `246`, Rangpur `281`); live Dhaka 3-station mean **328.3** (`2026-12-25`) | Dec 2026 (`2026-12-20` / `12-25`) | [DoE Daily AQI PDF](https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-doe/2026/11/c2f25b87-652c-401b-8ebb-9d36e93d38b9.pdf) |
+| Energy & Climate (`energy.py`) | Power Capacity, Access & Carbon Intensity | **29,088 MW** on-grid (**33,042 MW** total; peak `17,201 MW`); **99.5%** access (`2024`); **0.7155** t CO2/cap (`2024`); **1.51%** renewable electricity (`2021` WDI baseline) | Nov 2026 (`2026-12-20`) / WDI `2026-12-16` | [BPDB Key Stats](https://bpdb.gov.bd/pages/static-pages/6922db6e933eb65569e0a1bc) / [WDI GHG](https://api.worldbank.org/v2/country/BGD/indicator/EN.GHG.CO2.PC.CE.AR5?date=2010:2026&format=json) |
+| Health (`health_risk.py`, `dhs_health.py`) | WHO GHO Core Health Indicators | OOP **80.49%** of CHE (`2024`), U5MR **30.5** (`2024`), Stunting **25.1%** JME (`2024`; `23.6%` 2022 BDHS), Life Exp **72.7 yrs** (`2023`), Doctors+Nurses **13.86/10k** (`2023`) | Updated `2026-08` to `2026-12-15` | [WHO GHO GHED API](https://ghoapi.azureedge.net/api/GHED_OOPSCHE_SHA2011?$filter=SpatialDim%20eq%20%27BGD%27) |
+| Coastal / Estuarine (`coastal.py`, `char_accretion.py`) | UNHCR Rohingya Camps & Bhasan Char | **1,209,811** individuals (`252,145` HH): Cox's Bazar **1,176,865** (`97.28%`), Bhasan Char **32,946** (`2.72%`); 2026 JRP **76.03%** funded (`$540.2M/$710.5M`) | `2026-11-30` (`2026-12-17`) / FTS `12-25` | [UNHCR BGD Portal](https://data.unhcr.org/en/country/bgd) / [OCHA FTS Plan 1524](https://fts.unocha.org/plans/1524/summary) |
+| Infrastructure (`infrastructure.py`, `transportation.py`) | Chittagong Port & Padma Bridge Throughput | CPA FY25-26 **3,531,118 TEUs** / **138.07M MT** (`4,336` vessels); Padma Bridge cumulative **Tk 3,865.15 cr** / **30.34M** vehicles through `2026-12-23` | `2026-07-13` / `2026-12-24` | [CPA Annual Stats](https://cpa.gov.bd/pages/static-pages/6922dc23933eb65569e0e979) / [BBA Annual Reports](https://bba.gov.bd/pages/annual-reports) |
+| Hydro-Met (`flood_analysis.py`, `climate.py`) | FFWC River Gauges & BMD Synoptic Network | FFWC `2026-12-20`: **17** dry-season gauges (**0** above danger level); BMD `2026-12-25`: **51/51** stations `00 mm` rain (min `10.7°C` Tetulia), Nov rain `59 mm` vs `27 mm` normal | `2026-12-20` / `2026-12-25` | [FFWC fdry.pdf](https://api.ffwc.gov.bd/assets/uploads/fdry.pdf) / [BMD 120h Forecast](https://server6.bmd.gov.bd/file/2026/12/25/pdf/214365.pdf) |
 
 ## Validation
 
-`validation/` scores an indicator's per-unit output against independent reference data and writes a JSON validation card recording statistics, join coverage (`n_predicted`, `n_reference`, `n_matched`), provenance (`predicted_source`), reference citation, and caveats.
+`validation/` scores an indicator's per-unit output against independent reference data and writes a JSON validation card recording statistics, join coverage (`n_predicted`, `n_reference`, `n_matched`), provenance (`predicted_source`), reference citation, and caveats. `validation/calibrate.py` enforces finite-input validation (rejecting `NaN`/`Inf`) and exposes `pearson_r`, `spearman_r` (average-tie rank correlation), Fisher-z `pearson_ci_95`, `r_squared` (Nash-Sutcliffe efficiency), `mae`, `rmse`, `bias`, `categorical_stats`, and `cohens_kappa`. Pure-Python loaders in `validation/reference.py` (`hies_division_hcr`, `ecs_division_voters`, `load_csv_reference`) import lazily without requiring `earthengine-api`.
 
 Quality tiers, from `validation/registry.py`:
 
@@ -247,7 +266,11 @@ All generated products land in `outputs/` (gitignored), organised by domain (`ri
 
 **Urban heat island.** Urban core MODIS LST minus surrounding vegetated rural ring LST, with `QC_Day` bits 0–1 quality masking applied before Kelvin-to-Celsius conversion.
 
-**Rice phenology.** Transplanting flooding (`LSWI > 0`) followed by peak-season greening (`NDVI > 0.4`), intersected with cropland masks, per season: aman (Jul–Nov), boro (Dec–May), aus (Mar–Aug).
+**Rice phenology.** Transplanting flooding (`LSWI > 0`), peak-season greening (`NDVI > 0.4`), and post-peak harvest senescence drop (`NDVI_peak - NDVI_harvest > 0.05`, with graceful fallback when harvest scenes are cloud-masked), encoded via a 3-bit seasonal bitmask across aman (Jul–Nov), boro (Dec–May), and aus (Mar–Aug) including triple-cropped rice (`Aus+Aman+Boro`).
+
+**Aquaculture turbidity.** Shallow turbid aquaculture ponds (ghers) are separated from clear open water and wet soil via `NDWI ∈ (0.1, 0.7)`, `MNDWI > 0.1`, visible-to-SWIR turbidity `(Green + Red) / 2 - SWIR1 > 0.05`, coastal DEM (`0–10 m`), JRC occurrence (`50–95%`), and connected-component area filtering (`0.45–450 ha`).
+
+**Groundwater anomaly decomposition.** GRACE total water storage anomalies (`2002–2017`) are decomposed as `GWS_anom = TWS_anom - SM_anom - SW_anom`, subtracting 2004–2009 baseline means from both GLDAS soil moisture and JRC surface-water thickness, with depletion hotspots evaluated against `-0.15 cm/month` (`-1.8 cm/yr` LWE).
 
 **Erosion susceptibility.** RUSLE-shaped normalised weighted combination of rainfall, static OpenLandMap soil erodibility, SRTM slope, and MODIS NDVI cover. Outputs a relative 0–1 index, not quantitative soil loss (`t/ha/yr`).
 
@@ -268,10 +291,10 @@ All generated products land in `outputs/` (gitignored), organised by domain (`ri
 
 ```bash
 pip install -r requirements-dev.txt
-bash scripts/verify.sh   # ruff lint + silent-except guard + syntax + 50 offline tests + privacy/link scans
+bash scripts/verify.sh   # ruff lint (incl. F841 + S110/S112) + syntax + 63 offline tests + privacy/link scans
 ```
 
-`scripts/verify.sh` runs completely locally in under 2 seconds with zero Earth Engine credentials. On this public repository, `.github/workflows/ci.yml` also runs `ruff`, the offline `pytest` suite on Python 3.11 and 3.12, and a clean-environment import check across all 49 root modules.
+`scripts/verify.sh` runs completely locally in under 2 seconds with zero Earth Engine credentials (automatically falling back to `uv run` if the active `pytest` lacks `numpy` or `earthengine-api`). On this public repository, `.github/workflows/ci.yml` also runs `ruff`, the offline `pytest` suite on Python 3.11 and 3.12, and a clean-environment import check across root modules.
 
 The layout is deliberately flat: analysis modules live at the repository root and import `config as cfg`. See [CLAUDE.md](CLAUDE.md) for conventions and [docs/CODEBASE_LEDGER.md](docs/CODEBASE_LEDGER.md) for architecture truths, known quirks, and open issues.
 

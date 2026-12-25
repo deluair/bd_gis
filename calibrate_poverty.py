@@ -12,6 +12,7 @@ Calibration approach:
 4. Output calibrated poverty scores and calibration diagnostics
 """
 import csv
+import math
 import os
 
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "outputs", "poverty")
@@ -173,9 +174,13 @@ def calibrate():
 
 
 def pearson_r(x, y):
+    if len(x) != len(y):
+        raise ValueError("x and y must be the same length")
     n = len(x)
     if n < 2:
         return 0
+    if not all(math.isfinite(v) for v in x) or not all(math.isfinite(v) for v in y):
+        raise ValueError("x and y must contain only finite values")
     mx = sum(x) / n
     my = sum(y) / n
     num = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
@@ -183,12 +188,18 @@ def pearson_r(x, y):
     den_y = sum((yi - my) ** 2 for yi in y) ** 0.5
     if den_x == 0 or den_y == 0:
         return 0
-    return num / (den_x * den_y)
+    return max(-1.0, min(1.0, num / (den_x * den_y)))
 
 
 def ols_fit(x, y):
     """Simple OLS: y = a*x + b. Returns (a, b)."""
+    if len(x) != len(y):
+        raise ValueError("x and y must be the same length")
     n = len(x)
+    if n == 0:
+        raise ValueError("x and y must be non-empty")
+    if not all(math.isfinite(v) for v in x) or not all(math.isfinite(v) for v in y):
+        raise ValueError("x and y must contain only finite values")
     mx = sum(x) / n
     my = sum(y) / n
     num = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
@@ -198,6 +209,34 @@ def ols_fit(x, y):
     a = num / den
     b = my - a * mx
     return a, b
+
+
+def r_squared(x, y):
+    """Coefficient of determination (R^2) for simple OLS y = a*x + b."""
+    a, b = ols_fit(x, y)
+    my = sum(y) / len(y)
+    ss_tot = sum((yi - my) ** 2 for yi in y)
+    if ss_tot == 0:
+        return 0.0
+    ss_res = sum((yi - (a * xi + b)) ** 2 for xi, yi in zip(x, y))
+    return max(0.0, min(1.0, 1.0 - ss_res / ss_tot))
+
+
+def loocv_rmse(x, y):
+    """Leave-one-out cross-validation RMSE for small-sample OLS (n >= 3)."""
+    if len(x) != len(y):
+        raise ValueError("x and y must be the same length")
+    n = len(x)
+    if n < 3:
+        raise ValueError(f"need at least 3 observations for LOOCV, got {n}")
+    sq_errs = []
+    for i in range(n):
+        x_tr = x[:i] + x[i + 1:]
+        y_tr = y[:i] + y[i + 1:]
+        a, b = ols_fit(x_tr, y_tr)
+        pred = a * x[i] + b
+        sq_errs.append((pred - y[i]) ** 2)
+    return math.sqrt(sum(sq_errs) / n)
 
 
 if __name__ == "__main__":

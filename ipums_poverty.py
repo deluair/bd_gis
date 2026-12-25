@@ -103,35 +103,43 @@ def compute_household_deprivations(rows):
     electric_dep = 1 if electric in ELECTRIC_DEPRIVED else 0
     ownership_dep = 1 if ownership in OWNERSHIP_DEPRIVED else 0
 
-    # Education indicators (any adult 15+ literate? any child 6-14 in school?)
+    # Education and employment indicators (Alkire-Foster household rules).
+    # Restrict IPUMS harmonized codes to valid non-unknown values so unknown=9
+    # never masquerades as educated/employed/in-school.
     any_literate = 0
     max_edattain = 0
-    any_child_in_school = 0
+    has_school_age_child = False
+    any_child_not_in_school = False
     any_employed = 0
     any_in_labforce = 0
 
     for r in rows:
         age = parse_int(r.get("AGE", 0))
-        if age >= 15:
+        if 15 <= age <= 120:
             lit = parse_int(r.get("LIT", 0))
-            if lit not in LIT_DEPRIVED:
+            if lit == 2:  # IPUMS LIT: 2 = literate
                 any_literate = 1
             edattain = parse_int(r.get("EDATTAIN", 0))
-            max_edattain = max(max_edattain, edattain)
+            if edattain in (1, 2, 3, 4):  # exclude 0=NIU and 9=unknown
+                max_edattain = max(max_edattain, edattain)
             empstat = parse_int(r.get("EMPSTAT", 0))
-            if empstat not in EMPSTAT_DEPRIVED:
+            if empstat == 1:  # IPUMS EMPSTAT: 1 = employed
                 any_employed = 1
             labforce = parse_int(r.get("LABFORCE", 0))
-            if labforce not in LABFORCE_DEPRIVED:
+            if labforce == 2:  # IPUMS LABFORCE: 2 = yes, in labor force
                 any_in_labforce = 1
         if 6 <= age <= 14:
+            has_school_age_child = True
             school = parse_int(r.get("SCHOOL", 0))
-            if school not in SCHOOL_DEPRIVED:
-                any_child_in_school = 1
+            if school in SCHOOL_DEPRIVED:
+                any_child_not_in_school = True
 
     lit_dep = 0 if any_literate else 1
     educ_dep = 1 if max_edattain in EDATTAIN_DEPRIVED else 0
-    school_dep = 0 if any_child_in_school else 1
+    # Per Alkire-Foster MPI convention: households with NO school-age children (6-14)
+    # are NOT deprived in school attendance; households with any school-age child not
+    # attending ARE deprived.
+    school_dep = 1 if (has_school_age_child and any_child_not_in_school) else 0
     employ_dep = 0 if any_employed else 1
     labforce_dep = 0 if any_in_labforce else 1
 

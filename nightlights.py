@@ -118,8 +118,8 @@ def compute_light_change(year1, year2, region):
     lights1 = get_nightlights(year1, region)
     lights2 = get_nightlights(year2, region)
     diff = lights2.subtract(lights1).rename("light_change")
-    # Relative change (avoid divide-by-zero)
-    relative = diff.divide(lights1.max(ee.Image.constant(0.01))).rename("light_change_pct")
+    # Relative percentage change (avoid divide-by-zero)
+    relative = diff.divide(lights1.max(ee.Image.constant(0.01))).multiply(100).rename("light_change_pct")
     return diff.addBands(relative)
 
 

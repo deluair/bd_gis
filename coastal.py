@@ -168,11 +168,14 @@ def compute_mangrove_health(year, region, scale=1000):
     Assess mangrove health using NDVI within mangrove extent.
     Lower NDVI in mangroves indicates degradation or die-off.
     """
+    from vegetation import _mask_modis_vi_quality
+
     mangrove = _get_mangrove_mask(region, year)
     ndvi = (
         ee.ImageCollection(cfg.MODIS_NDVI["collection"])
-        .filterDate(f"{year}-01-01", f"{year}-12-31")
+        .filterDate(f"{year}-01-01", f"{year + 1}-01-01")
         .filterBounds(region)
+        .map(_mask_modis_vi_quality)
         .select(cfg.MODIS_NDVI["ndvi_band"])
         .mean()
         .multiply(cfg.MODIS_NDVI["scale_factor"])
@@ -238,25 +241,29 @@ def assess_cyclone_impact(cyclone_name, pre_year=None, post_year=None):
     center = ee.Geometry.Point([info["lon"], info["lat"]])
     impact_zone = center.buffer(info["radius"])
 
-    # Compute 3-month pre/post windows from the landfall date
+    # Compute 3-month pre/post windows with a +-5 day landfall buffer so
+    # 16-day MODIS composites spanning landfall do not bleed across windows.
     landfall_date = ee.Date(info["date"])
-    pre_start = landfall_date.advance(-3, "month")
-    pre_end = landfall_date
-    post_start = landfall_date
-    post_end = landfall_date.advance(3, "month")
+    pre_start = landfall_date.advance(-95, "day")
+    pre_end = landfall_date.advance(-5, "day")
+    post_start = landfall_date.advance(5, "day")
+    post_end = landfall_date.advance(95, "day")
 
     if pre_year is not None and post_year is not None:
         # Caller override: use full-year ranges
         pre_start = ee.Date(f"{pre_year}-01-01")
-        pre_end = ee.Date(f"{pre_year}-12-31")
+        pre_end = ee.Date(f"{pre_year + 1}-01-01")
         post_start = ee.Date(f"{post_year}-01-01")
-        post_end = ee.Date(f"{post_year}-12-31")
+        post_end = ee.Date(f"{post_year + 1}-01-01")
 
-    # Pre and post NDVI
+    from vegetation import _mask_modis_vi_quality
+
+    # Pre and post NDVI (QA-masked)
     pre_ndvi = (
         ee.ImageCollection(cfg.MODIS_NDVI["collection"])
         .filterDate(pre_start, pre_end)
         .filterBounds(impact_zone)
+        .map(_mask_modis_vi_quality)
         .select(cfg.MODIS_NDVI["ndvi_band"])
         .mean()
         .multiply(cfg.MODIS_NDVI["scale_factor"])
@@ -265,6 +272,7 @@ def assess_cyclone_impact(cyclone_name, pre_year=None, post_year=None):
         ee.ImageCollection(cfg.MODIS_NDVI["collection"])
         .filterDate(post_start, post_end)
         .filterBounds(impact_zone)
+        .map(_mask_modis_vi_quality)
         .select(cfg.MODIS_NDVI["ndvi_band"])
         .mean()
         .multiply(cfg.MODIS_NDVI["scale_factor"])

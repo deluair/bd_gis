@@ -6,20 +6,32 @@ Uses: Hansen forest, GHSL built-up, JRC water, WorldPop, Landsat NIR mosaics.
 Produces: land cover area stats, timeseries, and slum proxy indicators.
 """
 import csv
+import math
 import os
 
 import numpy as np
 import rasterio
 
+import config as cfg
+
 LOCAL_DATA = os.path.join(os.path.dirname(__file__), "local_data")
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "outputs")
 
+_BD_MEAN_LAT = 23.7
+_DEG_LAT_KM = 111.32
+_DEG_LON_KM = 111.32 * math.cos(math.radians(_BD_MEAN_LAT))
+
+
+def _pixel_area_km2_from_res(res):
+    """Exact WGS84 pixel area (km2) at Bangladesh mean latitude from rasterio src.res."""
+    return (res[0] * _DEG_LON_KM) * (res[1] * _DEG_LAT_KM)
+
 
 def read_bd_raster(path):
-    """Read a BD-clipped raster, return (data, transform, crs, nodata)."""
+    """Read a BD-clipped raster, return (data, transform, crs, nodata, bounds, pixel_area_km2)."""
     with rasterio.open(path) as src:
         data = src.read(1)
-        return data, src.transform, src.crs, src.nodata, src.bounds
+        return data, src.transform, src.crs, src.nodata, src.bounds, _pixel_area_km2_from_res(src.res)
 
 
 def compute_landcover_stats():
@@ -28,48 +40,54 @@ def compute_landcover_stats():
 
     results = {}
 
-    # 1. Forest cover from Hansen GFC
+    # 1. Forest cover from Hansen GFC (sum across west 30N_080E and east 30N_090E tiles)
     print("  Processing Hansen forest cover...")
-    tree_path = os.path.join(LOCAL_DATA, "Hansen_GFC-2023-v1.11_treecover2000_30N_090E_bd.tif")
-    loss_path = os.path.join(LOCAL_DATA, "Hansen_GFC-2023-v1.11_lossyear_30N_090E_bd.tif")
-    gain_path = os.path.join(LOCAL_DATA, "Hansen_GFC-2023-v1.11_gain_30N_090E_bd.tif")
+    hansen_tiles = ["30N_080E", "30N_090E"]
+    forest_2000 = 0.0
+    total_area = 0.0
+    loss_by_year = {2000 + yr: 0.0 for yr in range(1, 24)}
+    gain_km2 = 0.0
+    found_tree = False
+    found_loss = False
+    found_gain = False
 
-    if os.path.exists(tree_path):
-        tree, tf, crs, nd, bounds = read_bd_raster(tree_path)
-        # Pixel area at ~25N latitude, 30m resolution
-        pixel_area_km2 = (30 * 30) / 1e6  # 0.0009 km2 per pixel
+    for tile in hansen_tiles:
+        tree_path = os.path.join(LOCAL_DATA, f"Hansen_GFC-2023-v1.11_treecover2000_{tile}_bd.tif")
+        loss_path = os.path.join(LOCAL_DATA, f"Hansen_GFC-2023-v1.11_lossyear_{tile}_bd.tif")
+        gain_path = os.path.join(LOCAL_DATA, f"Hansen_GFC-2023-v1.11_gain_{tile}_bd.tif")
+        if not os.path.exists(tree_path):
+            continue
+        found_tree = True
+        tree, _, _, _, _, pixel_area_km2 = read_bd_raster(tree_path)
+        # IPCC/Hansen 30% canopy cover threshold (consistent with vegetation.py & local_compute.py)
+        forest_mask = tree >= 30
+        forest_2000 += float(np.count_nonzero(forest_mask) * pixel_area_km2)
+        total_area += float(np.count_nonzero(tree >= 0) * pixel_area_km2)
 
-        # Forest = treecover > 25%
-        forest_2000 = (tree > 25).sum() * pixel_area_km2
-        total_pixels = (tree >= 0).sum()
-        total_area = total_pixels * pixel_area_km2
+        if os.path.exists(loss_path):
+            found_loss = True
+            loss, _, _, _, _, loss_px_area = read_bd_raster(loss_path)
+            for yr in range(1, 24):
+                loss_by_year[2000 + yr] += float(np.count_nonzero((loss == yr) & forest_mask) * loss_px_area)
+
+        if os.path.exists(gain_path):
+            found_gain = True
+            gain, _, _, _, _, gain_px_area = read_bd_raster(gain_path)
+            gain_km2 += float(np.count_nonzero(gain == 1) * gain_px_area)
+
+    if found_tree and total_area > 0:
         results["forest_2000_km2"] = forest_2000
         results["total_area_km2"] = total_area
         print(f"    Forest 2000: {forest_2000:,.0f} km2 ({forest_2000/total_area*100:.1f}%)")
-
-        total_loss = 0.0
-        if os.path.exists(loss_path):
-            loss, _, _, _, _ = read_bd_raster(loss_path)
-            # Loss year: 1-23 = 2001-2023
-            loss_by_year = {}
-            for yr in range(1, 24):
-                loss_pixels = (loss == yr).sum()
-                loss_km2 = loss_pixels * pixel_area_km2
-                loss_by_year[2000 + yr] = loss_km2
-
-            total_loss = sum(loss_by_year.values())
+        total_loss = sum(loss_by_year.values()) if found_loss else 0.0
+        if found_loss:
             results["forest_loss_total_km2"] = total_loss
             results["forest_loss_by_year"] = loss_by_year
             print(f"    Forest loss 2001-2023: {total_loss:,.0f} km2")
-
-        if os.path.exists(gain_path):
-            gain, _, _, _, _ = read_bd_raster(gain_path)
-            gain_km2 = (gain == 1).sum() * pixel_area_km2
+        if found_gain:
             results["forest_gain_km2"] = gain_km2
             print(f"    Forest gain: {gain_km2:,.0f} km2")
-
-            # Current forest estimate
-            current = forest_2000 - total_loss + gain_km2
+            current = max(0.0, forest_2000 - total_loss + gain_km2)
             results["forest_current_km2"] = current
             print(f"    Forest ~2023: {current:,.0f} km2 ({current/total_area*100:.1f}%)")
 
@@ -94,44 +112,45 @@ def compute_landcover_stats():
         os.path.join(LOCAL_DATA, "occurrence_90E_30Nv1_4_2021_bd.tif"),
         os.path.join(LOCAL_DATA, "occurrence_80E_30Nv1_4_2021_bd.tif"),  # western BD if available
     ]
-    permanent_water = 0
-    seasonal_water = 0
-    pixel_area_jrc = (30 * 30) / 1e6  # JRC is 30m
+    permanent_water = 0.0
+    seasonal_water = 0.0
+    perm_min = cfg.PERMANENT_WATER_MIN * 100
+    seas_min = cfg.SEASONAL_WATER_MIN * 100
 
     for jf in jrc_files:
         if not os.path.exists(jf):
             continue
-        data, tf, _, nd, bounds = read_bd_raster(jf)
+        data, _, _, nd, _, pixel_area_jrc = read_bd_raster(jf)
         valid = data if nd is None else np.where(data != nd, data, 0)
         # Occurrence: 0-100 (% of time water present), 255 = nodata
         valid = np.where(valid <= 100, valid, 0)
-        permanent_water += (valid >= 80).sum() * pixel_area_jrc
-        seasonal_water += ((valid >= 20) & (valid < 80)).sum() * pixel_area_jrc
+        permanent_water += float(np.count_nonzero(valid > perm_min) * pixel_area_jrc)
+        seasonal_water += float(np.count_nonzero((valid >= seas_min) & (valid <= perm_min)) * pixel_area_jrc)
 
     results["permanent_water_km2"] = permanent_water
     results["seasonal_water_km2"] = seasonal_water
-    print(f"    Permanent water (>=80% occurrence): {permanent_water:,.0f} km2")
-    print(f"    Seasonal water (20-80%): {seasonal_water:,.0f} km2")
+    print(f"    Permanent water (>{perm_min:.0f}% occurrence): {permanent_water:,.0f} km2")
+    print(f"    Seasonal water ({seas_min:.0f}-{perm_min:.0f}%): {seasonal_water:,.0f} km2")
 
     # 4. Population from WorldPop
     print("\n  Processing WorldPop population...")
     pop_path = os.path.join(LOCAL_DATA, "bgd_ppp_2020_1km_Aggregated.tif")
     if os.path.exists(pop_path):
-        pop, _, _, nd, _ = read_bd_raster(pop_path)
-        valid = pop[pop > 0] if nd is None else pop[(pop != nd) & (pop > 0)]
-        total_pop = valid.sum()
+        pop, _, _, nd, _, _ = read_bd_raster(pop_path)
+        valid = pop[np.isfinite(pop) & (pop >= 0)] if nd is None else pop[np.isfinite(pop) & (pop != nd) & (pop >= 0)]
+        total_pop = float(valid.sum())
         results["population_2020"] = total_pop
-        results["pop_density_mean"] = valid.mean()
+        results["pop_density_mean"] = float(valid.mean()) if valid.size else 0.0
         print(f"    Total population 2020: {total_pop:,.0f}")
-        print(f"    Mean density: {valid.mean():,.0f} per km2")
+        print(f"    Mean density: {results['pop_density_mean']:,.0f} per km2")
 
     # 5. Landcover summary (derived)
-    if "total_area_km2" in results:
+    if "total_area_km2" in results and results["total_area_km2"] > 0:
         total = results["total_area_km2"]
-        forest = results.get("forest_current_km2", 0)
-        built = results.get("built_area_2020_km2", 0)
-        water = results.get("permanent_water_km2", 0) + results.get("seasonal_water_km2", 0)
-        other = total - forest - built - water  # cropland + other
+        forest = results.get("forest_current_km2", 0.0)
+        built = results.get("built_area_2020_km2", 0.0)
+        water = results.get("permanent_water_km2", 0.0) + results.get("seasonal_water_km2", 0.0)
+        other = max(0.0, total - forest - built - water)  # cropland + other
 
         print("\n  === Land Cover Summary (approximate) ===")
         print(f"    Total area:     {total:>10,.0f} km2")
@@ -158,7 +177,7 @@ def compute_slum_proxy():
         print("  WorldPop not found, skipping")
         return {}
 
-    pop, pop_tf, pop_crs, pop_nd, pop_bounds = read_bd_raster(pop_path)
+    pop, _, _, pop_nd, _, _ = read_bd_raster(pop_path)
 
     # Count pixels with very high density
     valid_pop = np.where((pop > 0) if pop_nd is None else ((pop != pop_nd) & (pop > 0)), pop, 0)
